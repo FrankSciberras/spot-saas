@@ -308,6 +308,36 @@
   color: var(--text-3);
 }
 
+/* ─── Connect form inside the dashboard's Bolt set-up pop-up ─── */
+.connectDialog {
+  min-width: 0;
+}
+
+.keyBox {
+  border: 1px solid var(--line-1);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  padding: 14px 16px 12px;
+}
+
+.keyBoxTitle {
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.connectDialog .label:first-of-type {
+  margin-top: 18px;
+}
+
+.laterNote {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
 /* ─── Connection strip ─── */
 .connStrip {
   display: flex;
@@ -1104,6 +1134,24 @@
 }
 
 /* ─── Bring the Bolt fleet into Rovora (BoltImport) ─── */
+/* The same panel inside the dashboard pop-up: the pop-up is the frame. */
+.importEmbedded {
+  min-width: 0;
+}
+
+/* …and its opening line ("We found 12 drivers and 9 cars…") does the heading's job. */
+.importLeadLarge {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+.importLeadLarge strong {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
 .importCard {
   border: 1px solid var(--line-1);
   border-radius: var(--radius-lg, 14px);

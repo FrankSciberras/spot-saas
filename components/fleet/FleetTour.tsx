@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { usePathname } from 'next/navigation';
 import FleetIcon from './FleetIcon';
 import { markFleetTourCompletedAction } from '@/lib/actions/fleet-tour';
+import { SETUP_DIALOG_CLOSED_EVENT, SETUP_DIALOG_FLAG } from './setupDialogSignals';
 
 interface TourStep {
   target?: string;
@@ -54,7 +55,7 @@ const STEPS: TourStep[] = [
   },
   {
     title: "You're all set!",
-    body: 'Add your first driver and vehicle to get going. You can replay this tour any time from “Help & tour” at the bottom of the menu.',
+    body: 'The checklist at the top of your dashboard shows the quickest way to get your drivers and vehicles in. You can replay this tour any time from “Help & tour” at the bottom of the menu.',
   },
 ];
 
@@ -77,6 +78,10 @@ interface Props {
 export default function FleetTour({ userId, role, tourCompleted }: Props) {
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
+  // The small "take a tour?" offer a new operator sees on the dashboard. The
+  // tour itself no longer opens on its own: it used to cover the getting-started
+  // checklist (and the Bolt import) on the very first visit.
+  const [offer, setOffer] = useState(false);
   const [i, setI] = useState(0);
   const [rect, setRect] = useState<DOMRect | null>(null);
   const pathname = usePathname();
@@ -97,25 +102,44 @@ export default function FleetTour({ userId, role, tourCompleted }: Props) {
     } catch {
       /* ignore */
     }
-    if (!done && role === 'admin') {
-      const t = setTimeout(() => {
+    if (done || role !== 'admin') return;
+
+    // Offer it once nothing else is asking for attention: a set-up pop-up (the
+    // Bolt import a new Bolt fleet lands on) goes first, the offer after it.
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const offerSoon = () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        if (!document.body.dataset[SETUP_DIALOG_FLAG]) setOffer(true);
+      }, 900);
+    };
+    offerSoon();
+    window.addEventListener(SETUP_DIALOG_CLOSED_EVENT, offerSoon);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener(SETUP_DIALOG_CLOSED_EVENT, offerSoon);
+    };
+  }, [userId, role, tourCompleted, pathname]);
+
+  /** Answered the offer either way — it isn't made again (manual replay still works). */
+  const settleOffer = useCallback(
+    (takeTour: boolean) => {
+      setOffer(false);
+      try {
+        localStorage.setItem(storageKey(userId), '1');
+      } catch {
+        /* ignore */
+      }
+      markFleetTourCompletedAction().catch(() => {
+        /* non-fatal: localStorage still guards this browser */
+      });
+      if (takeTour) {
         setI(0);
         setOpen(true);
-        // Persist immediately so it never auto-opens again, even if the operator
-        // navigates away without finishing. Manual replay (the ? button) is
-        // unaffected — it doesn't touch this flag.
-        try {
-          localStorage.setItem(storageKey(userId), '1');
-        } catch {
-          /* ignore */
-        }
-        markFleetTourCompletedAction().catch(() => {
-          /* non-fatal: localStorage still guards this session */
-        });
-      }, 700);
-      return () => clearTimeout(t);
-    }
-  }, [userId, role, tourCompleted, pathname]);
+      }
+    },
+    [userId],
+  );
 
   // Resolve the highlight rect for the current step.
   useEffect(() => {
@@ -160,6 +184,7 @@ export default function FleetTour({ userId, role, tourCompleted }: Props) {
   // Manual replay: triggered by the "Help & tour" entry in the sidebar.
   useEffect(() => {
     const onStart = () => {
+      setOffer(false);
       setI(0);
       setOpen(true);
     };
@@ -183,6 +208,25 @@ export default function FleetTour({ userId, role, tourCompleted }: Props) {
 
   return (
     <>
+      {offer && !open && (
+        <div className="fleetTourOffer" role="dialog" aria-labelledby="fleet-tour-offer-title">
+          <span className="fleetTourOfferIcon" aria-hidden>
+            <FleetIcon name="sparkle" size={16} />
+          </span>
+          <div className="fleetTourOfferText">
+            <div className="fleetTourOfferTitle" id="fleet-tour-offer-title">New to Rovora?</div>
+            <div className="fleetTourOfferBody">Take a 1-minute tour of your dashboard.</div>
+            <div className="fleetTourOfferActions">
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => settleOffer(true)}>
+                Take the tour
+              </button>
+              <button type="button" className="btn btn-sm btn-secondary" onClick={() => settleOffer(false)}>
+                Not now
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {open &&
         createPortal(
           <div className="fleetTheme" data-fleet-theme="dark" style={t.overlay}>

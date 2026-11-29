@@ -4,10 +4,8 @@ import { createAdminClient } from '@/lib/supabase/server';
 import FleetShell from '@/components/fleet/FleetShell';
 import FleetIcon from '@/components/fleet/FleetIcon';
 import BoltMark from '@/components/shared/BoltMark';
-import { boltImportReady, loadBoltConnection, type BoltConnection } from '@/lib/bolt/sync';
-import { loadImportRows, loadLastImport } from '@/lib/bolt/import';
-import { boltDriverName, classifyDriver, classifyVehicle, sortDriversForImport, sortVehiclesForImport } from '@/lib/bolt/import-plan';
-import { planRoom } from '@/lib/api/capacity';
+import { loadBoltConnection, type BoltConnection } from '@/lib/bolt/sync';
+import { loadImportPanel } from '@/lib/bolt/import-panel';
 import type { StoredSuspension } from '@/lib/bolt/mapping';
 import { fleetClock, type FleetClock } from '@/lib/bolt/timezone';
 import {
@@ -22,7 +20,7 @@ import {
   type RideTotals,
 } from '@/lib/bolt/stats';
 import BoltConnect from './BoltConnect';
-import BoltImport, { type ImportItem, type ImportPanelData } from './BoltImport';
+import BoltImport from './BoltImport';
 import BoltControls from './BoltControls';
 import BoltOnlineNow from './BoltOnlineNow';
 import BoltDriversTable, { type BoltDriverStat } from './BoltDriversTable';
@@ -244,62 +242,6 @@ async function loadRides(admin: Admin, orgId: string, from: string, to: string):
   const rest = await Promise.all(starts.map((s) => page(s)));
   for (const r of rest) rows.push(...((r.data ?? []) as unknown as RideStatRow[]));
   return rows;
-}
-
-// --- bringing the fleet into Rovora -------------------------------------------------
-
-/** Everything the import panel shows. Null when the import isn't switched on yet. */
-async function loadImportPanel(admin: Admin, orgId: string, conn: BoltConnection): Promise<ImportPanelData | null> {
-  if (!boltImportReady(conn)) return null;
-  try {
-    const [{ drivers, vehicles }, lastImport, room] = await Promise.all([
-      loadImportRows(admin, orgId),
-      loadLastImport(admin, orgId),
-      planRoom(orgId),
-    ]);
-
-    const items: ImportItem[] = [];
-    const linked = { drivers: 0, vehicles: 0 };
-    for (const d of sortDriversForImport(drivers)) {
-      const group = classifyDriver(d);
-      if (group === 'linked') linked.drivers += 1;
-      if (group === 'linked' || group === 'excluded') continue;
-      items.push({
-        id: d.bolt_uuid,
-        kind: 'driver',
-        name: boltDriverName(d),
-        detail: d.phone,
-        car: d.selected_vehicle_reg,
-        group,
-      });
-    }
-    for (const v of sortVehiclesForImport(vehicles)) {
-      const group = classifyVehicle(v);
-      if (group === 'linked') linked.vehicles += 1;
-      if (group === 'linked' || group === 'excluded') continue;
-      items.push({
-        id: v.bolt_uuid,
-        kind: 'vehicle',
-        name: v.registration_number || 'No plate',
-        detail: [v.make, v.model, v.year].filter(Boolean).join(' ') || null,
-        car: null,
-        group,
-      });
-    }
-
-    return {
-      stage: conn.first_import_at ? 'ongoing' : 'first',
-      items,
-      linked,
-      room,
-      lastImport,
-      mode: conn.new_member_mode ?? 'review',
-    };
-  } catch (error) {
-    // The Bolt numbers below still matter; the import can wait for a reload.
-    console.error('Bolt page: loading the import panel failed:', error);
-    return null;
-  }
 }
 
 // --- page ------------------------------------------------------------------------

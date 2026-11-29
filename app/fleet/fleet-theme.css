@@ -644,6 +644,51 @@
   .fleetModalOverlay, .fleetModalCard { animation: none; }
 }
 
+/* ─── "Take a 1-minute tour?" offer (FleetTour) ───
+   A small card in the corner instead of a tour that opens over the dashboard
+   on its own. Sits under any dialog (those are z-index 1000). */
+.fleetTourOffer {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 900;
+  width: 320px;
+  display: flex;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--bg-1);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
+  animation: fleetModalPop 0.2s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+.fleetTourOfferIcon {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.fleetTourOfferText { min-width: 0; }
+.fleetTourOfferTitle { font-size: 14px; font-weight: 600; color: var(--text-1); }
+.fleetTourOfferBody { margin-top: 2px; font-size: 13px; line-height: 1.45; color: var(--text-2); }
+.fleetTourOfferActions { display: flex; gap: 8px; margin-top: 12px; }
+@media (max-width: 720px) {
+  .fleetTourOffer {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    /* Clear the bottom tab bar and the iPhone home indicator. */
+    bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px) + 12px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fleetTourOffer { animation: none; }
+}
+
 /* ─── Skeleton loaders ───
    A single placeholder bar: a muted fill with a sweeping shimmer. Used by the
    Suspense fallbacks (FleetDashboardSkeleton / FleetPageSkeleton). Colours come

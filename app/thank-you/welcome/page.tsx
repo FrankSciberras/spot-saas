@@ -8,8 +8,9 @@ export const metadata: Metadata = {
 
 /**
  * Landing stop after a new fleet is created on the free plan (from /onboarding).
- * `?next=bolt` (the fleet said it works with Bolt) forwards to the Bolt page,
- * where connecting brings the whole fleet in, instead of an empty dashboard.
+ * `?next=bolt` (the fleet said it works with Bolt) forwards to the dashboard
+ * with the Bolt import pop-up open, so connecting brings the whole fleet in
+ * without leaving the dashboard.
  * Only that one fixed value is honoured — never a free-form URL.
  */
 export default async function WelcomeThankYouPage({
@@ -24,7 +25,7 @@ export default async function WelcomeThankYouPage({
       <ThankYou
         heading="Your fleet is ready"
         sub="Next: connect your Bolt account and bring all your drivers and cars across in one go — no typing, no card needed."
-        next="/fleet/bolt"
+        next="/fleet?setup=bolt"
       />
     );
   }

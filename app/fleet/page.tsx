@@ -10,6 +10,8 @@ import FleetDashboard, {
   type RecentShift,
 } from '@/components/fleet/FleetDashboard';
 import FleetDashboardSkeleton from '@/components/fleet/FleetDashboardSkeleton';
+import { loadBoltConnection } from '@/lib/bolt/sync';
+import { loadImportPanel, type ImportPanelData } from '@/lib/bolt/import-panel';
 
 type FleetUser = Awaited<ReturnType<typeof requireRole>>;
 
@@ -20,9 +22,16 @@ type FleetUser = Awaited<ReturnType<typeof requireRole>>;
  * The shell (sidebar + topbar) renders immediately; the data-heavy dashboard
  * body streams in behind a Suspense boundary, showing a skeleton meanwhile.
  */
-export default async function FleetDashboardPage() {
+export default async function FleetDashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ setup?: string }>;
+}) {
   const user = await requireRole(['admin', 'staff']);
   const isAdmin = user.role === 'admin';
+  // ?setup=bolt — a fleet that just signed up and said it works with Bolt
+  // (see /thank-you/welcome): open the Bolt import pop-up over the dashboard.
+  const openBoltSetup = (await searchParams).setup === 'bolt';
 
   return (
     <FleetShell user={user} title="Dashboard">
@@ -30,7 +39,7 @@ export default async function FleetDashboardPage() {
         <InviteBanner userId={user.id} />
       </Suspense>
       <Suspense fallback={<FleetDashboardSkeleton isAdmin={isAdmin} />}>
-        <DashboardContent user={user} isAdmin={isAdmin} />
+        <DashboardContent user={user} isAdmin={isAdmin} openBoltSetup={openBoltSetup} />
       </Suspense>
     </FleetShell>
   );
@@ -39,24 +48,36 @@ export default async function FleetDashboardPage() {
 /**
  * For an EMPTY fleet: should the getting-started card lead with "import from
  * Bolt"? Yes unless the fleet said at sign-up that it doesn't use Bolt.
- * 'finish' once Bolt is connected but the drivers & cars aren't in yet.
+ * 'finish' once Bolt is connected but the drivers & cars aren't in yet — then
+ * the import panel's data comes too, for the pop-up that does the import on
+ * the dashboard itself.
  * Service-role reads: bolt_connections has no browser access at all.
  */
-async function boltImportOffer(organizationId: string): Promise<'offer' | 'finish' | null> {
+async function boltImportOffer(
+  organizationId: string,
+): Promise<{ stage: 'offer' | 'finish' | null; panel: ImportPanelData | null }> {
   const admin = createAdminClient();
-  const [orgRes, connRes] = await Promise.all([
+  const [orgRes, conn] = await Promise.all([
     admin.from('organizations').select('ride_platforms').eq('id', organizationId).maybeSingle(),
-    admin.from('bolt_connections').select('organization_id').eq('organization_id', organizationId).maybeSingle(),
+    loadBoltConnection(admin, organizationId),
   ]);
-  if (connRes.data) return 'finish';
+  if (conn) return { stage: 'finish', panel: await loadImportPanel(admin, organizationId, conn) };
   // Before the migration adds the column the read errors — treat as "not answered".
   const platforms = orgRes.error ? null : ((orgRes.data as { ride_platforms: string[] | null } | null)?.ride_platforms ?? null);
-  if (platforms && platforms.length > 0 && !platforms.includes('bolt')) return null;
-  return 'offer';
+  if (platforms && platforms.length > 0 && !platforms.includes('bolt')) return { stage: null, panel: null };
+  return { stage: 'offer', panel: null };
 }
 
 /** Server component that performs every dashboard query, then renders. */
-async function DashboardContent({ user, isAdmin }: { user: FleetUser; isAdmin: boolean }) {
+async function DashboardContent({
+  user,
+  isAdmin,
+  openBoltSetup,
+}: {
+  user: FleetUser;
+  isAdmin: boolean;
+  openBoltSetup: boolean;
+}) {
   const supabase = await createClient();
 
   // Onboarding signals (admin only): whether pay is configured (any preset) and
@@ -233,13 +254,18 @@ async function DashboardContent({ user, isAdmin }: { user: FleetUser; isAdmin: b
 
   const userName = user.full_name?.split(' ')[0] || 'there';
 
+  const bolt =
+    isAdmin && totalDrivers === 0 && totalVehicles === 0
+      ? await boltImportOffer(user.organization_id)
+      : { stage: null, panel: null };
+
   const onboarding = isAdmin
     ? {
         hasDrivers: totalDrivers > 0,
         hasVehicles: totalVehicles > 0,
         hasPay: (presetProbe.count ?? 0) > 0,
         hasSettlement: (settlementProbe.count ?? 0) > 0,
-        boltImport: totalDrivers === 0 && totalVehicles === 0 ? await boltImportOffer(user.organization_id) : null,
+        boltImport: bolt.stage,
       }
     : undefined;
 
@@ -262,6 +288,8 @@ async function DashboardContent({ user, isAdmin }: { user: FleetUser; isAdmin: b
       expiringDocs={topExpiringDocs}
       recentShifts={recentShifts}
       onboarding={onboarding}
+      boltImportPanel={bolt.panel}
+      openBoltSetup={openBoltSetup}
     />
   );
 }

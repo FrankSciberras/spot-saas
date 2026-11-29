@@ -11,34 +11,11 @@ import {
   undoBoltImportAction,
 } from '@/lib/actions/bolt';
 import type { BoltImportResult, NewMemberMode } from '@/lib/bolt/import';
+import type { ImportItem, ImportPanelData } from '@/lib/bolt/import-panel';
 import FleetIcon from '@/components/fleet/FleetIcon';
 import styles from './bolt.module.css';
 
-/** One Bolt driver or car that could become a Rovora record. */
-export interface ImportItem {
-  /** Bolt's id for it. */
-  id: string;
-  kind: 'driver' | 'vehicle';
-  /** Driver's name, or the car's plate. */
-  name: string;
-  /** Phone number, or make / model / year. */
-  detail: string | null;
-  /** For a driver: the plate of the car they drive on Bolt. */
-  car: string | null;
-  group: 'new' | 'pending' | 'inactive' | 'ignored';
-}
-
-export interface ImportPanelData {
-  /** first = the fleet hasn't been through the import yet. */
-  stage: 'first' | 'ongoing';
-  items: ImportItem[];
-  /** Already in Rovora and linked. */
-  linked: { drivers: number; vehicles: number };
-  /** Room left on the plan (null = no limit). */
-  room: { drivers: number | null; vehicles: number | null; planName: string };
-  lastImport: { batchId: string; at: string; drivers: number; vehicles: number } | null;
-  mode: NewMemberMode;
-}
+export type { ImportItem, ImportPanelData };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -69,7 +46,18 @@ const GROUP_LABEL: Record<ImportItem['group'], string> = {
  *                 Don't add; the rest of Bolt that isn't in Rovora can be
  *                 reviewed; the last import can be undone for 24 hours.
  */
-export default function BoltImport({ data }: { data: ImportPanelData }) {
+export default function BoltImport({
+  data,
+  onDone,
+}: {
+  data: ImportPanelData;
+  /**
+   * Shown inside a pop-up (the dashboard's Bolt set-up) rather than on the Bolt
+   * page: the card loses its frame, and finishing — or choosing to add people
+   * by hand — hands control back so the pop-up can close onto the dashboard.
+   */
+  onDone?: () => void;
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState('');
@@ -125,8 +113,12 @@ export default function BoltImport({ data }: { data: ImportPanelData }) {
   const doSkip = () =>
     run(async () => {
       const res = await skipBoltImportAction();
-      if (res.error) setError(res.error);
-      else router.refresh();
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
+      router.refresh();
+      onDone?.();
     });
 
   const idsOf = (list: ImportItem[]) => ({
@@ -139,19 +131,27 @@ export default function BoltImport({ data }: { data: ImportPanelData }) {
     : data.lastImport;
 
   return (
-    <section className={styles.importCard} id="bolt-import" aria-labelledby="bolt-import-title">
+    <section
+      className={onDone ? styles.importEmbedded : styles.importCard}
+      id="bolt-import"
+      // In the pop-up, the pop-up's own title names it.
+      aria-labelledby={onDone ? undefined : 'bolt-import-title'}
+    >
       {error && <div className={styles.error}>{error}</div>}
       {notice && <div className={styles.importNotice}>{notice}</div>}
 
       {result ? (
-        <ImportResult result={result} onUndo={doUndo} pending={pending} />
+        <ImportResult result={result} onUndo={doUndo} pending={pending} onDone={onDone} />
       ) : data.stage === 'first' ? (
         <>
           <div className={styles.importHead}>
-            <span className={styles.importIcon} aria-hidden><FleetIcon name="staff" size={20} stroke={1.8} /></span>
+            {/* The pop-up already says "Bring your fleet in from Bolt" — no second heading there. */}
+            {!onDone && (
+              <span className={styles.importIcon} aria-hidden><FleetIcon name="staff" size={20} stroke={1.8} /></span>
+            )}
             <div>
-              <h2 className={styles.importTitle} id="bolt-import-title">Bring your Bolt fleet into Rovora</h2>
-              <p className={styles.importLead}>
+              {!onDone && <h2 className={styles.importTitle} id="bolt-import-title">Bring your Bolt fleet into Rovora</h2>}
+              <p className={onDone ? styles.importLeadLarge : styles.importLead}>
                 {newDrivers + newVehicles > 0 ? (
                   <>
                     We found <strong>{counts(newDrivers, newVehicles)}</strong> on Bolt that aren&rsquo;t in Rovora yet.
@@ -332,10 +332,13 @@ function ImportResult({
   result,
   onUndo,
   pending,
+  onDone,
 }: {
   result: BoltImportResult;
   onUndo: (batchId: string) => void;
   pending: boolean;
+  /** In the dashboard pop-up: the main button goes back to the (now full) dashboard. */
+  onDone?: () => void;
 }) {
   const added = result.driversAdded + result.vehiclesAdded;
   const linked = result.driversLinked + result.vehiclesLinked;
@@ -364,8 +367,13 @@ function ImportResult({
         </div>
       </div>
       <div className={styles.formActions}>
+        {onDone && (
+          <button type="button" className={styles.primary} disabled={pending} onClick={onDone}>
+            Go to my dashboard
+          </button>
+        )}
         {result.driversAdded > 0 && (
-          <Link href="/fleet/drivers" className={styles.primary}>
+          <Link href="/fleet/drivers" className={onDone ? styles.ghostBtn : styles.primary}>
             See your drivers
           </Link>
         )}
