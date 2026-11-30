@@ -19,13 +19,16 @@ const words = (s: string) =>
     .split(/\s+/)
     .filter((w) => w.length > 1 && !STOP.has(w));
 
+/** Lower-case, punctuation to spaces, padded — so phrases match as whole words ("car" ≠ "cards"). */
+const norm = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+
 /** Crude but predictable relevance: keyword phrases first, then title words, then body words. */
 function score(article: HelpArticle, query: string, queryWords: Set<string>): number {
-  const q = ` ${query.toLowerCase()} `;
+  const q = norm(query);
   let total = 0;
   for (const k of article.keywords) {
     const kw = k.toLowerCase();
-    if (q.includes(kw)) total += kw.includes(' ') ? 4 : 3;
+    if (q.includes(norm(kw))) total += kw.includes(' ') ? 4 : 3;
     else if (kw.split(' ').every((w) => queryWords.has(w))) total += 2;
   }
   for (const w of words(article.title)) if (queryWords.has(w)) total += 1.5;
@@ -38,12 +41,23 @@ function moduleName(key: string): string {
   return FLEET_MODULES.find((m) => m.key === key)?.name ?? key;
 }
 
+/**
+ * Modules that switch themselves on when the fleet connects the account
+ * (lib/modules/catalog: Bolt, GPS trackers) — "turn it on in Integrations" would
+ * be wrong advice for these.
+ */
+export const CONNECT_TO_TURN_ON = new Set(['bolt', 'gps']);
+
 /** What the model needs to know about one article for THIS person and fleet. */
 function present(article: HelpArticle, ctx: AssistantContext) {
   const notes: string[] = [];
   if (article.adminOnly && !ctx.isAdmin) notes.push('Only fleet admins can do this — this person should ask their fleet admin.');
   if (article.module && !ctx.modules.has(article.module)) {
-    notes.push(`Part of ${moduleName(article.module)}, which is switched off for this fleet — an admin can turn it on in Integrations.`);
+    notes.push(
+      CONNECT_TO_TURN_ON.has(article.module)
+        ? `${moduleName(article.module)} isn't connected for this fleet yet, so this shows once it is (connecting is how the import starts — see "Import drivers and cars from Bolt" / "Connect GPS trackers").`
+        : `Part of ${moduleName(article.module)}, which is switched off for this fleet — an admin can turn it on in Integrations.`,
+    );
   }
   return { title: article.title, how: article.body, page: article.href, ...(notes.length ? { note: notes.join(' ') } : {}) };
 }
@@ -65,10 +79,11 @@ export const helpGuideTool: AssistantTool = {
   async run(ctx, args) {
     const query = argString(args, 'query', 200) ?? '';
     const qWords = new Set(words(query));
-    const ranked = HELP_ARTICLES.map((a) => ({ a, s: score(a, query, qWords) }))
-      .filter((r) => r.s >= 2)
-      .sort((x, y) => y.s - x.s)
-      .slice(0, 3);
+    const scored = HELP_ARTICLES.map((a) => ({ a, s: score(a, query, qWords) })).sort((x, y) => y.s - x.s);
+    // The best match, plus others only when they're nearly as relevant — loose
+    // extras pull the answer (and its links) off topic.
+    const top = scored[0]?.s ?? 0;
+    const ranked = scored.filter((r) => r.s >= 2 && r.s >= top * 0.6).slice(0, 3);
 
     if (!ranked.length) {
       return {

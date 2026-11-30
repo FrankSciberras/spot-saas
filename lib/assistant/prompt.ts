@@ -5,6 +5,7 @@
 import { FLEET_MODULES } from '@/lib/modules/catalog';
 import { RELEASES } from '@/components/marketing/changelog/releases';
 import { SUPPORT_EMAIL } from '@/lib/marketing/rovora-knowledge';
+import { CONNECT_TO_TURN_ON } from './tools/help/guide';
 import type { AssistantContext } from './types';
 
 export function buildSystemPrompt(ctx: AssistantContext): string {
@@ -15,7 +16,9 @@ export function buildSystemPrompt(ctx: AssistantContext): string {
     year: 'numeric',
     timeZone: 'UTC',
   });
-  const off = FLEET_MODULES.filter((m) => m.status === 'available' && !ctx.modules.has(m.key)).map((m) => m.name);
+  const notOn = FLEET_MODULES.filter((m) => m.status === 'available' && !ctx.modules.has(m.key));
+  const off = notOn.filter((m) => !CONNECT_TO_TURN_ON.has(m.key)).map((m) => m.name);
+  const notConnected = notOn.filter((m) => CONNECT_TO_TURN_ON.has(m.key)).map((m) => m.name);
 
   const latest = RELEASES[0];
   const lines = [
@@ -45,6 +48,9 @@ export function buildSystemPrompt(ctx: AssistantContext): string {
     );
   }
   if (off.length) lines.push(`- Switched off for this fleet: ${off.join(', ')}. If asked about them, say the module is off and can be turned on in Integrations.`);
+  if (notConnected.length) {
+    lines.push(`- Not connected yet for this fleet: ${notConnected.join(', ')}. These switch on by themselves once connected — explain how with \`help_guide\`.`);
+  }
 
   if (ctx.page) {
     const entity = ctx.page.entity
