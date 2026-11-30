@@ -5,6 +5,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { SessionUser } from '@/lib/types/database';
 import AskAiButton from '@/components/assistant/AskAiButton';
+import { useCan } from './FleetPermissionsProvider';
+import type { PermissionResource } from '@/lib/types/database';
+import type { PermissionAction } from '@/lib/permissions-config';
 import FleetIcon from './FleetIcon';
 import { useEnabledModules } from './FleetModulesProvider';
 import FleetAccountMenu from './FleetAccountMenu';
@@ -31,17 +34,19 @@ interface NewAction {
   adminOnly?: boolean;
   /** Hidden when the fleet has this module switched off (undefined = always shown). */
   module?: string;
+  /** The Admin → Permissions switch it needs (staff). */
+  perm?: [PermissionResource, PermissionAction];
 }
 
 /** Quick-create targets for the topbar "New" dropdown (existing /new routes). */
 const NEW_ACTIONS: NewAction[] = [
   { label: 'expense', hint: 'Book a cost the day it happens', icon: 'euro', href: '/fleet/earnings?add=expense', adminOnly: true, module: 'bookkeeping' },
   { label: 'income', hint: 'Record a payout or payment received', icon: 'arrow-up', href: '/fleet/earnings?add=income', adminOnly: true, module: 'bookkeeping' },
-  // Adding drivers and vehicles is admin-only (the /new pages require admin).
-  { label: 'driver', hint: 'Add a driver & their documents', icon: 'driver', href: '/fleet/drivers/new', adminOnly: true },
-  { label: 'vehicle', hint: 'Register a car to the fleet', icon: 'vehicle', href: '/fleet/vehicles/new', adminOnly: true },
-  { label: 'roster', hint: 'Plan a new weekly schedule', icon: 'roster', href: '/fleet/rosters/new', module: 'rostering' },
-  { label: 'service', hint: 'Log a service or repair', icon: 'wrench', href: '/fleet/services/new', module: 'maintenance' },
+  // Staff see these only when Admin → Permissions lets them add that kind of record.
+  { label: 'driver', hint: 'Add a driver & their documents', icon: 'driver', href: '/fleet/drivers/new', perm: ['drivers', 'create'] },
+  { label: 'vehicle', hint: 'Register a car to the fleet', icon: 'vehicle', href: '/fleet/vehicles/new', perm: ['vehicles', 'create'] },
+  { label: 'roster', hint: 'Plan a new weekly schedule', icon: 'roster', href: '/fleet/rosters/new', module: 'rostering', perm: ['rosters', 'create'] },
+  { label: 'service', hint: 'Log a service or repair', icon: 'wrench', href: '/fleet/services/new', module: 'maintenance', perm: ['services', 'create'] },
   { label: 'staff member', hint: 'Invite an operations user', icon: 'staff', href: '/fleet/staff/new', adminOnly: true },
 ];
 
@@ -52,8 +57,9 @@ export default function FleetTopbar({ title, onMenuClick, isAdmin = false, varia
   const [newOpen, setNewOpen] = useState(false);
   const newRef = useRef<HTMLDivElement>(null);
 
+  const can = useCan();
   const actions = NEW_ACTIONS.filter(
-    (a) => (!a.adminOnly || isAdmin) && (!a.module || enabledModules.has(a.module)),
+    (a) => (!a.adminOnly || isAdmin) && (!a.module || enabledModules.has(a.module)) && (!a.perm || can(a.perm[0], a.perm[1])),
   );
 
   useEffect(() => {

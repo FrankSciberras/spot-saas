@@ -1,3 +1,5 @@
+import type { PermissionResource } from '@/lib/types/database';
+import type { PermissionAction } from '@/lib/permissions-config';
 // =============================================================================
 // QUICK BUTTONS — shortcuts a manager pins to the top bar
 // =============================================================================
@@ -29,25 +31,27 @@ export interface QuickAction {
   adminOnly?: boolean;
   /** Hidden while the fleet has this module switched off. */
   module?: string;
+  /** The Admin → Permissions switch it needs (staff). */
+  perm?: [PermissionResource, PermissionAction];
 }
 
 export const QUICK_ACTIONS: readonly QuickAction[] = [
   // ── Add something ──
   { id: 'add-expense', label: 'Expense', title: 'Add an expense', hint: 'Book a cost the day it happens', icon: 'euro', href: '/fleet/earnings?add=expense', kind: 'add', adminOnly: true, module: 'bookkeeping' },
   { id: 'add-income', label: 'Income', title: 'Add income', hint: 'Record a payout or payment received', icon: 'arrow-up', href: '/fleet/earnings?add=income', kind: 'add', adminOnly: true, module: 'bookkeeping' },
-  { id: 'new-roster', label: 'Roster', title: 'New roster', hint: 'Plan a new weekly schedule', icon: 'roster', href: '/fleet/rosters/new', kind: 'add', module: 'rostering' },
-  { id: 'new-driver', label: 'Driver', title: 'Add a driver', hint: 'A driver and their documents', icon: 'driver', href: '/fleet/drivers/new', kind: 'add', adminOnly: true },
-  { id: 'new-vehicle', label: 'Vehicle', title: 'Add a vehicle', hint: 'Register a car to the fleet', icon: 'vehicle', href: '/fleet/vehicles/new', kind: 'add', adminOnly: true },
-  { id: 'new-service', label: 'Service', title: 'Log a service', hint: 'A service or repair, with its cost', icon: 'wrench', href: '/fleet/services/new', kind: 'add', module: 'maintenance' },
+  { id: 'new-roster', label: 'Roster', title: 'New roster', hint: 'Plan a new weekly schedule', icon: 'roster', href: '/fleet/rosters/new', kind: 'add', module: 'rostering', perm: ['rosters', 'create'] },
+  { id: 'new-driver', label: 'Driver', title: 'Add a driver', hint: 'A driver and their documents', icon: 'driver', href: '/fleet/drivers/new', kind: 'add', perm: ['drivers', 'create'] },
+  { id: 'new-vehicle', label: 'Vehicle', title: 'Add a vehicle', hint: 'Register a car to the fleet', icon: 'vehicle', href: '/fleet/vehicles/new', kind: 'add', perm: ['vehicles', 'create'] },
+  { id: 'new-service', label: 'Service', title: 'Log a service', hint: 'A service or repair, with its cost', icon: 'wrench', href: '/fleet/services/new', kind: 'add', module: 'maintenance', perm: ['services', 'create'] },
   // ── Jump to a page ──
   { id: 'settlements', label: 'Balances', title: 'Driver balances', hint: 'This week’s settlements and what each driver is owed', icon: 'settle', href: '/fleet/settlements', kind: 'open', adminOnly: true, module: 'settlements' },
   { id: 'live-map', label: 'Live Map', title: 'Live Map', hint: 'Who is on shift, and where', icon: 'map', href: '/fleet/tracking', kind: 'open', module: 'tracking' },
-  { id: 'shifts', label: 'Shifts', title: 'Shifts', hint: 'Today’s shifts, hours and kilometres', icon: 'shift', href: '/fleet/shifts', kind: 'open' },
-  { id: 'rosters', label: 'Rosters', title: 'Rosters', hint: 'This week’s schedule', icon: 'calendar', href: '/fleet/rosters', kind: 'open', module: 'rostering' },
+  { id: 'shifts', label: 'Shifts', title: 'Shifts', hint: 'Today’s shifts, hours and kilometres', icon: 'shift', href: '/fleet/shifts', kind: 'open', perm: ['shifts', 'view'] },
+  { id: 'rosters', label: 'Rosters', title: 'Rosters', hint: 'This week’s schedule', icon: 'calendar', href: '/fleet/rosters', kind: 'open', module: 'rostering', perm: ['rosters', 'view'] },
   { id: 'bookkeeping', label: 'Books', title: 'Bookkeeping', hint: 'The ledger of income and expenses', icon: 'book', href: '/fleet/earnings', kind: 'open', adminOnly: true, module: 'bookkeeping' },
   { id: 'adjustments', label: 'Adjustments', title: 'Adjustments', hint: 'Bonuses, deductions and reimbursements', icon: 'adjust', href: '/fleet/adjustments', kind: 'open', adminOnly: true, module: 'settlements' },
-  { id: 'damages', label: 'Damages', title: 'Damages', hint: 'Open damage reports across the fleet', icon: 'damage', href: '/fleet/damages', kind: 'open', module: 'maintenance' },
-  { id: 'reminders', label: 'Reminders', title: 'Reminders', hint: 'Renewals and to-dos coming up', icon: 'bell', href: '/fleet/reminders', kind: 'open', module: 'reminders' },
+  { id: 'damages', label: 'Damages', title: 'Damages', hint: 'Open damage reports across the fleet', icon: 'damage', href: '/fleet/damages', kind: 'open', module: 'maintenance', perm: ['damages', 'view'] },
+  { id: 'reminders', label: 'Reminders', title: 'Reminders', hint: 'Renewals and to-dos coming up', icon: 'bell', href: '/fleet/reminders', kind: 'open', module: 'reminders', perm: ['reminders', 'view'] },
 ];
 
 /** An empty slot. */
@@ -66,9 +70,15 @@ export const QUICK_SLOT_KEYS = [
   'quick_buttons.slot_4',
 ] as const;
 
-/** The actions this person may use, given their role and the fleet's modules. */
-export function availableQuickActions(isAdmin: boolean, enabledModules: ReadonlySet<string>): QuickAction[] {
-  return QUICK_ACTIONS.filter((a) => (!a.adminOnly || isAdmin) && (!a.module || enabledModules.has(a.module)));
+/** The actions this person may use, given their role, the fleet's modules and their permissions. */
+export function availableQuickActions(
+  isAdmin: boolean,
+  enabledModules: ReadonlySet<string>,
+  can: (resource: PermissionResource, action: PermissionAction) => boolean = () => true,
+): QuickAction[] {
+  return QUICK_ACTIONS.filter(
+    (a) => (!a.adminOnly || isAdmin) && (!a.module || enabledModules.has(a.module)) && (!a.perm || can(a.perm[0], a.perm[1])),
+  );
 }
 
 /**

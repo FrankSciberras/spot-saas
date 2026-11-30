@@ -7,6 +7,8 @@
  */
 
 import { moduleForNav } from '@/lib/modules/catalog';
+import type { PermissionResource } from '@/lib/types/database';
+import type { PermissionAction, ResourcePermissions } from '@/lib/permissions-config';
 
 export interface NavItem {
   id: string;
@@ -14,6 +16,12 @@ export interface NavItem {
   href: string;
   icon: string;
   roles?: ('admin' | 'staff' | 'driver')[];
+  /**
+   * The Admin → Permissions switch that decides this item for staff (and, on
+   * driver pages, for drivers). For staff it replaces `roles`, so an admin can
+   * open an admin-only area (e.g. Notify) to staff.
+   */
+  perm?: { resource: PermissionResource; action?: PermissionAction };
 }
 
 export interface NavGroup {
@@ -33,10 +41,10 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Operations',
     items: [
       { id: 'staff', name: 'Staff', href: '/fleet/staff', icon: 'staff', roles: ['admin'] },
-      { id: 'drivers', name: 'Drivers', href: '/fleet/drivers', icon: 'driver' },
-      { id: 'vehicles', name: 'Vehicles', href: '/fleet/vehicles', icon: 'vehicle' },
-      { id: 'rosters', name: 'Rosters', href: '/fleet/rosters', icon: 'roster' },
-      { id: 'shifts', name: 'Shifts', href: '/fleet/shifts', icon: 'shift' },
+      { id: 'drivers', name: 'Drivers', href: '/fleet/drivers', icon: 'driver', perm: { resource: 'drivers' } },
+      { id: 'vehicles', name: 'Vehicles', href: '/fleet/vehicles', icon: 'vehicle', perm: { resource: 'vehicles' } },
+      { id: 'rosters', name: 'Rosters', href: '/fleet/rosters', icon: 'roster', perm: { resource: 'rosters' } },
+      { id: 'shifts', name: 'Shifts', href: '/fleet/shifts', icon: 'shift', perm: { resource: 'shifts' } },
     ],
   },
   {
@@ -54,8 +62,8 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Maintenance',
     items: [
-      { id: 'services', name: 'Services', href: '/fleet/services', icon: 'wrench' },
-      { id: 'damages', name: 'Damages', href: '/fleet/damages', icon: 'damage' },
+      { id: 'services', name: 'Services', href: '/fleet/services', icon: 'wrench', perm: { resource: 'services' } },
+      { id: 'damages', name: 'Damages', href: '/fleet/damages', icon: 'damage', perm: { resource: 'damages' } },
       { id: 'parts', name: 'Parts', href: '/fleet/parts', icon: 'box' },
     ],
   },
@@ -73,13 +81,13 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Admin',
     items: [
-      { id: 'reminders', name: 'Reminders', href: '/fleet/reminders', icon: 'bell' },
+      { id: 'reminders', name: 'Reminders', href: '/fleet/reminders', icon: 'bell', perm: { resource: 'reminders' } },
       { id: 'audit', name: 'Audit Log', href: '/fleet/audit-log', icon: 'audit', roles: ['admin'] },
-      { id: 'notify', name: 'Notify', href: '/fleet/notifications', icon: 'bell', roles: ['admin'] },
+      { id: 'notify', name: 'Notify', href: '/fleet/notifications', icon: 'bell', roles: ['admin'], perm: { resource: 'notifications' } },
       { id: 'permissions', name: 'Permissions', href: '/fleet/permissions', icon: 'doc', roles: ['admin'] },
       { id: 'integrations', name: 'Integrations', href: '/fleet/integrations', icon: 'plug', roles: ['admin'] },
       { id: 'api', name: 'API', href: '/fleet/api', icon: 'doc', roles: ['admin'] },
-      { id: 'settings', name: 'Settings', href: '/fleet/settings', icon: 'adjust', roles: ['admin'] },
+      { id: 'settings', name: 'Settings', href: '/fleet/settings', icon: 'adjust', roles: ['admin'], perm: { resource: 'settings' } },
     ],
   },
 ];
@@ -96,10 +104,10 @@ export const DRIVER_NAV_GROUPS: NavGroup[] = [
   {
     label: 'Work',
     items: [
-      { id: 'go-online', name: 'Start Shift', href: '/driver/go-online', icon: 'shift' },
-      { id: 'shifts', name: 'My Shifts', href: '/driver/shifts', icon: 'audit' },
-      { id: 'vehicles', name: 'Vehicles', href: '/driver/vehicles', icon: 'vehicle' },
-      { id: 'roster', name: 'My Roster', href: '/driver/roster', icon: 'roster' },
+      { id: 'go-online', name: 'Start Shift', href: '/driver/go-online', icon: 'shift', perm: { resource: 'shifts', action: 'create' } },
+      { id: 'shifts', name: 'My Shifts', href: '/driver/shifts', icon: 'audit', perm: { resource: 'shifts' } },
+      { id: 'vehicles', name: 'Vehicles', href: '/driver/vehicles', icon: 'vehicle', perm: { resource: 'vehicles' } },
+      { id: 'roster', name: 'My Roster', href: '/driver/roster', icon: 'roster', perm: { resource: 'rosters' } },
     ],
   },
   {
@@ -123,16 +131,16 @@ export const DRIVER_NAV_GROUPS: NavGroup[] = [
  */
 export const BOTTOM_TABS: NavItem[] = [
   { id: 'dashboard', name: 'Home', href: '/fleet', icon: 'dashboard' },
-  { id: 'drivers', name: 'Drivers', href: '/fleet/drivers', icon: 'driver' },
-  { id: 'vehicles', name: 'Vehicles', href: '/fleet/vehicles', icon: 'vehicle' },
-  { id: 'shifts', name: 'Shifts', href: '/fleet/shifts', icon: 'shift' },
+  { id: 'drivers', name: 'Drivers', href: '/fleet/drivers', icon: 'driver', perm: { resource: 'drivers' } },
+  { id: 'vehicles', name: 'Vehicles', href: '/fleet/vehicles', icon: 'vehicle', perm: { resource: 'vehicles' } },
+  { id: 'shifts', name: 'Shifts', href: '/fleet/shifts', icon: 'shift', perm: { resource: 'shifts' } },
 ];
 
 /** Fallbacks pulled in (in order) when a fleet has a default tab's module off. */
 export const BOTTOM_TAB_FALLBACKS: NavItem[] = [
-  { id: 'services', name: 'Services', href: '/fleet/services', icon: 'wrench' },
+  { id: 'services', name: 'Services', href: '/fleet/services', icon: 'wrench', perm: { resource: 'services' } },
   { id: 'settlements', name: 'Settlements', href: '/fleet/settlements', icon: 'settle', roles: ['admin'] },
-  { id: 'reminders', name: 'Reminders', href: '/fleet/reminders', icon: 'bell' },
+  { id: 'reminders', name: 'Reminders', href: '/fleet/reminders', icon: 'bell', perm: { resource: 'reminders' } },
 ];
 
 // Two tabs each side of the centre Go-online button (+ "More"), so it sits
@@ -142,17 +150,26 @@ export const BOTTOM_TAB_FALLBACKS: NavItem[] = [
 export const DRIVER_BOTTOM_TABS: NavItem[] = [
   { id: 'dashboard', name: 'Home', href: '/driver', icon: 'dashboard' },
   { id: 'messages', name: 'Messages', href: '/driver/messages', icon: 'chat' },
-  { id: 'roster', name: 'Roster', href: '/driver/roster', icon: 'roster' },
+  { id: 'roster', name: 'Roster', href: '/driver/roster', icon: 'roster', perm: { resource: 'rosters' } },
 ];
 
-export const DRIVER_MESSAGES_FALLBACK_TAB: NavItem = { id: 'shifts', name: 'Shifts', href: '/driver/shifts', icon: 'shift' };
+export const DRIVER_MESSAGES_FALLBACK_TAB: NavItem = { id: 'shifts', name: 'Shifts', href: '/driver/shifts', icon: 'shift', perm: { resource: 'shifts' } };
 
 export interface NavGateOptions {
   role?: 'admin' | 'staff' | 'driver';
   alsoStaff?: boolean;
   enabledModules: ReadonlySet<string>;
   isDriver: boolean;
+  /** This person's Admin → Permissions snapshot (FleetPermissionsProvider), when known. */
+  permissions?: Partial<Record<PermissionResource, ResourcePermissions>> | null;
 }
+
+const PERM_FIELD: Record<PermissionAction, keyof ResourcePermissions> = {
+  view: 'can_view',
+  create: 'can_create',
+  edit: 'can_edit',
+  delete: 'can_delete',
+};
 
 /**
  * Whether a nav item is visible to this user in this fleet.
@@ -164,6 +181,12 @@ export function canSeeNavItem(item: NavItem, opts: NavGateOptions): boolean {
   if (!opts.isDriver) {
     const moduleKey = moduleForNav(item.id);
     if (moduleKey && !opts.enabledModules.has(moduleKey)) return false;
+  }
+  // The area's permission switch decides for staff and drivers (admins see all).
+  // The snapshot already resolves a driver with staff access to the right row.
+  if (item.perm && opts.permissions && opts.role !== 'admin') {
+    const p = opts.permissions[item.perm.resource];
+    if (p) return !!p[PERM_FIELD[item.perm.action ?? 'view']];
   }
   if (!item.roles) return true;
   if (!opts.role) return false;

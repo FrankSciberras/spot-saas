@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import type { SessionUser } from '@/lib/types/database';
+import { usePermissionSnapshot } from './FleetPermissionsProvider';
 import FleetIcon from './FleetIcon';
 import { useFleetTheme } from './FleetThemeRoot';
 import { useEnabledModules } from './FleetModulesProvider';
@@ -48,6 +49,7 @@ export default function FleetCommandPalette({ user, variant = 'fleet' }: FleetCo
   // Rovora AI: offer "Ask AI" for whatever was typed (fleet only).
   const assistant = useAssistantAvailability(variant !== 'driver');
   const enabledModules = useEnabledModules();
+  const permissions = usePermissionSnapshot();
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [q, setQ] = useState('');
@@ -71,10 +73,11 @@ export default function FleetCommandPalette({ user, variant = 'fleet' }: FleetCo
           alsoStaff: user?.also_staff,
           enabledModules,
           isDriver,
+          permissions,
         }),
       ),
     );
-  }, [isDriver, user?.role, user?.also_staff, enabledModules]);
+  }, [isDriver, user?.role, user?.also_staff, enabledModules, permissions]);
 
   const close = useCallback(() => {
     setOpen(false);

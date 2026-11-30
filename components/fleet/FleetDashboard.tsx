@@ -8,6 +8,9 @@ import GettingStartedCard, { type OnboardingState } from './GettingStartedCard';
 import BoltSetupDialog from './BoltSetupDialog';
 import type { ImportPanelData } from '@/lib/bolt/import-panel';
 import { useEnabledModules } from './FleetModulesProvider';
+import { useCan } from './FleetPermissionsProvider';
+import type { PermissionResource } from '@/lib/types/database';
+import type { PermissionAction } from '@/lib/permissions-config';
 import { useFleetSetting } from './FleetSettingsProvider';
 import { EarningsLineChart, ProfitDonut, ExpenseBars, Sparkline, UtilRing, type EarningsDatum, type ExpenseDatum } from './FleetCharts';
 import { useMoney } from '@/components/fleet/FleetSettingsProvider';
@@ -452,15 +455,20 @@ function ExpenseBreakdownCard({ totals, data }: { totals: { income: number; expe
 /* ───────────────────────── Quick actions ───────────────────────── */
 function QuickActionsCard({ isAdmin = false }: { isAdmin?: boolean }) {
   const enabledModules = useEnabledModules();
-  const actions: { label: string; href: string; icon: string; module?: string; adminOnly?: boolean }[] = [
+  const can = useCan();
+  type QuickItem = { label: string; href: string; icon: string; module?: string; adminOnly?: boolean; perm?: [PermissionResource, PermissionAction] };
+  const all: QuickItem[] = [
     // First, because it is the one people reach for on the go: a €20 car wash
     // goes into the books now, not at the end of the week.
     { label: 'Add expense', href: '/fleet/earnings?add=expense', icon: 'euro', module: 'bookkeeping', adminOnly: true },
-    { label: 'Add driver', href: '/fleet/drivers/new', icon: 'driver', adminOnly: true },
-    { label: 'Add vehicle', href: '/fleet/vehicles/new', icon: 'vehicle', adminOnly: true },
-    { label: 'Manage rosters', href: '/fleet/rosters', icon: 'roster', module: 'rostering' },
-    { label: 'View shifts', href: '/fleet/shifts', icon: 'shift', module: 'rostering' },
-  ].filter((a) => (!a.module || enabledModules.has(a.module)) && (!a.adminOnly || isAdmin));
+    { label: 'Add driver', href: '/fleet/drivers/new', icon: 'driver', perm: ['drivers', 'create'] },
+    { label: 'Add vehicle', href: '/fleet/vehicles/new', icon: 'vehicle', perm: ['vehicles', 'create'] },
+    { label: 'Manage rosters', href: '/fleet/rosters', icon: 'roster', module: 'rostering', perm: ['rosters', 'view'] },
+    { label: 'View shifts', href: '/fleet/shifts', icon: 'shift', module: 'rostering', perm: ['shifts', 'view'] },
+  ];
+  const actions = all.filter(
+    (a) => (!a.module || enabledModules.has(a.module)) && (!a.adminOnly || isAdmin) && (!a.perm || can(a.perm[0], a.perm[1])),
+  );
   return (
     <Card>
       <CardHeader title="Quick actions" subtitle="Common tasks" />

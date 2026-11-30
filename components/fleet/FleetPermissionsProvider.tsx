@@ -16,6 +16,11 @@ export function FleetPermissionsProvider({ value, children }: { value: Snapshot;
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
+/** The raw snapshot, or null outside a provider. */
+export function usePermissionSnapshot(): Snapshot | null {
+  return useContext(Ctx);
+}
+
 const FIELD: Record<PermissionAction, keyof ResourcePermissions> = {
   view: 'can_view',
   create: 'can_create',

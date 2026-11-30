@@ -10,6 +10,7 @@ import {
   ALL_PERMISSION_ROLES,
   LEGACY_ENFORCED_RESOURCES,
   MATRIX_VERSION,
+  applyLocks,
   MATRIX_VERSION_KEY,
   getDefaultResourcePermissions,
   getFullResourcePermissions,
@@ -91,7 +92,7 @@ async function permissionsForRole(
   // Old rows count only where they always did (Reminders), until the fleet
   // saves on the current page — see the note at the top.
   if (!matrix.current && !LEGACY_ENFORCED_RESOURCES.has(resource)) return fallback;
-  return matrix.rows.get(`${role}:${resource}`) ?? fallback;
+  return applyLocks(role, resource, matrix.rows.get(`${role}:${resource}`) ?? fallback);
 }
 
 export async function getResourcePermissionsForUser(
@@ -131,6 +132,54 @@ export async function can(user: PermUser, resource: PermissionResource, action: 
 export async function getPermissionSnapshot(user: PermUser): Promise<Record<PermissionResource, ResourcePermissions>> {
   const entries = await Promise.all(
     ALL_PERMISSION_RESOURCES.map(async (r) => [r, await getResourcePermissionsForUser(user, r)] as const),
+  );
+  return Object.fromEntries(entries) as Record<PermissionResource, ResourcePermissions>;
+}
+
+// ── Driver app ───────────────────────────────────────────────────────────────
+// What someone may do AS A DRIVER, on their own records in the driver app. This
+// always uses the Driver row — including for a driver with staff access, who
+// uses the Staff row in the fleet dashboard. Admins and staff who aren't
+// drivers aren't limited by it (they reach a few driver pages too).
+
+export async function canAsDriver(user: PermUser, resource: PermissionResource, action: PermissionAction): Promise<boolean> {
+  if (user.role !== 'driver') return true;
+  const p = user.organization_id
+    ? await permissionsForRole(user.organization_id, 'driver', resource)
+    : getDefaultResourcePermissions('driver', resource);
+  return hasResourcePermission(p, action);
+}
+
+/** Driver-app page guard: back to the driver home (?denied=<area>) when not allowed. */
+export async function requireDriverPermission(
+  user: PermUser,
+  resource: PermissionResource,
+  action: PermissionAction = 'view',
+): Promise<void> {
+  if (await canAsDriver(user, resource, action)) return;
+  redirect(`/driver?denied=${resource}`);
+}
+
+/** Driver-app API guard: null when allowed, else the 403 to return. */
+export async function driverPermissionDenied(
+  user: PermUser,
+  resource: PermissionResource,
+  action: PermissionAction,
+): Promise<NextResponse | null> {
+  if (await canAsDriver(user, resource, action)) return null;
+  return NextResponse.json({ error: 'Your fleet hasn’t switched this on for drivers. Ask your fleet manager.' }, { status: 403 });
+}
+
+/** The driver app's snapshot (FleetPermissionsProvider on /driver pages). */
+export async function getDriverPermissionSnapshot(user: PermUser): Promise<Record<PermissionResource, ResourcePermissions>> {
+  const entries = await Promise.all(
+    ALL_PERMISSION_RESOURCES.map(async (r) => {
+      if (user.role !== 'driver') return [r, getFullResourcePermissions()] as const;
+      const p = user.organization_id
+        ? await permissionsForRole(user.organization_id, 'driver', r)
+        : getDefaultResourcePermissions('driver', r);
+      return [r, p] as const;
+    }),
   );
   return Object.fromEntries(entries) as Record<PermissionResource, ResourcePermissions>;
 }

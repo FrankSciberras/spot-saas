@@ -13,6 +13,7 @@ import {
   resolveQuickButtons,
   type QuickAction,
 } from '@/lib/quick-buttons';
+import { useCan } from './FleetPermissionsProvider';
 
 /**
  * Up to four personal shortcuts in the top bar, next to the page title —
@@ -31,7 +32,8 @@ export default function FleetQuickButtons({ isAdmin }: { isAdmin: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
 
-  const available = availableQuickActions(isAdmin, modules);
+  const can = useCan();
+  const available = availableQuickActions(isAdmin, modules, can);
   const buttons = resolveQuickButtons(QUICK_SLOT_KEYS.map((k) => prefs[k]), available);
   const chosen = new Set(buttons.map((b) => b.id));
   const full = buttons.length >= MAX_QUICK_BUTTONS;

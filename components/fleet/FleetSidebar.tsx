@@ -22,6 +22,7 @@ import {
   type NavItem,
 } from './navConfig';
 import { useCollapsedNavGroups } from './useCollapsedNavGroups';
+import { usePermissionSnapshot } from './FleetPermissionsProvider';
 import FleetIcon from './FleetIcon';
 import { badgeText, useUnreadMessages } from '@/components/messages/useUnreadMessages';
 
@@ -181,6 +182,7 @@ export default function FleetSidebar({
   const pathname = usePathname();
   const { logoUrl } = useBranding();
   const enabledModules = useEnabledModules();
+  const permissions = usePermissionSnapshot();
   const { theme } = useFleetTheme();
   const unreadMessages = useUnreadMessages();
 
@@ -222,6 +224,7 @@ export default function FleetSidebar({
       alsoStaff: user?.also_staff,
       enabledModules,
       isDriver,
+      permissions,
     });
 
   const isActive = (href: string) =>
