@@ -29,7 +29,6 @@ export default async function RostersPage() {
 
 async function RostersContent({ user }: { user: FleetUser }) {
   const supabase = await createClient();
-  const isAdmin = user.role === 'admin';
 
   const { data } = await supabase
     .from('rosters')

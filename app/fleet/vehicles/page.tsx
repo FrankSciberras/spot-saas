@@ -31,7 +31,6 @@ export default async function VehiclesPage() {
 
 async function VehiclesContent({ user }: { user: FleetUser }) {
   const supabase = await createClient();
-  const isAdmin = user.role === 'admin';
 
   const now = new Date();
   const weekStart = new Date(now);

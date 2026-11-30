@@ -26,7 +26,6 @@ export default async function FleetDamagesPage() {
 
 async function DamagesContent({ user }: { user: FleetUser }) {
   const supabase = await createClient();
-  const isAdmin = user.role === 'admin';
 
   const [vehiclesResult, damagesResult] = await Promise.all([
     supabase

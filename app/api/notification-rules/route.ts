@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient, createAdminClient } from '@/lib/supabase/server';
-import { getSession, isAdminOrStaff } from '@/lib/auth/session';
+import { getSession } from '@/lib/auth/session';
 import { permissionDenied } from '@/lib/permissions';
 
 /**

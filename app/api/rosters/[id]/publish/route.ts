@@ -6,7 +6,7 @@ import { sendPushNotification } from '@/lib/notifications/push';
 import { sendEmailNotification } from '@/lib/notifications/email';
 import { orgAdminStaffUsers } from '@/lib/notifications/recipients';
 import { appUrl } from '@/lib/urls';
-import { permissionDenied, viewDenied } from '@/lib/permissions';
+import { permissionDenied } from '@/lib/permissions';
 
 interface RouteParams {
   params: Promise<{ id: string }>;

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getSession } from '@/lib/auth/session';
 import { createAuditLogEntry, getAuditActor } from '@/lib/audit/log';
-import { permissionDenied, viewDenied } from '@/lib/permissions';
+import { permissionDenied } from '@/lib/permissions';
 
 /**
  * DELETE /api/rosters/bulk

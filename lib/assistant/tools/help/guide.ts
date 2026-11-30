@@ -51,7 +51,16 @@ export const CONNECT_TO_TURN_ON = new Set(['bolt', 'gps']);
 /** What the model needs to know about one article for THIS person and fleet. */
 function present(article: HelpArticle, ctx: AssistantContext) {
   const notes: string[] = [];
-  if (article.adminOnly && !ctx.isAdmin) notes.push('Only fleet admins can do this — this person should ask their fleet admin.');
+  if (!ctx.isAdmin) {
+    // The fleet's own switch decides, when the article has one (Admin → Permissions).
+    const p = article.perm ? ctx.perms?.[article.perm[0]] : undefined;
+    const field = article.perm ? (`can_${article.perm[1]}` as const) : undefined;
+    if (p && field) {
+      if (!p[field]) notes.push('This person’s role can’t do this in their fleet — a fleet admin can allow it in Admin → Permissions.');
+    } else if (article.adminOnly) {
+      notes.push('Only fleet admins can do this — this person should ask their fleet admin.');
+    }
+  }
   if (article.module && !ctx.modules.has(article.module)) {
     notes.push(
       CONNECT_TO_TURN_ON.has(article.module)

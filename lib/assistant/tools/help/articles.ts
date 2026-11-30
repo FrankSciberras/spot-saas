@@ -1,3 +1,6 @@
+import type { PermissionResource } from '@/lib/types/database';
+import type { PermissionAction } from '@/lib/permissions-config';
+
 // =============================================================================
 // ROVORA AI — the in-app help guide (looked up by the help_guide tool)
 // =============================================================================
@@ -19,6 +22,11 @@ export interface HelpArticle {
   href: string;
   /** Staff can't do it — the answer tells them to ask an admin. */
   adminOnly?: boolean;
+  /**
+   * The Admin → Permissions switch that decides it for staff (overrides
+   * adminOnly when known): the answer says whether THIS person can.
+   */
+  perm?: [PermissionResource, PermissionAction];
   /** lib/modules/catalog key that must be on for this page to exist. */
   module?: string;
   /** 2–6 short sentences or steps, in the UI's own words. */
@@ -32,8 +40,9 @@ export const HELP_ARTICLES: HelpArticle[] = [
     title: 'Add a driver',
     keywords: ['driver', 'add driver', 'new driver', 'create driver', 'register driver', 'hire', 'onboard driver'],
     href: '/fleet/drivers',
+    perm: ['drivers', 'create'],
     adminOnly: true,
-    body: 'Go to Operations → Drivers and click "Add driver" (or "New" → "New driver" in the top bar). Under User Account choose "Invite New Driver" and enter their "Email Address" (or "Link Existing User" if shown). Fill in "Full Name" and any phone, ID and licence details, optionally pick an "Assigned Vehicle" and press +, then click "Create Driver". Document photos can be uploaded on the driver\'s page after saving. Only admins can add drivers; if your plan\'s driver limit is reached you\'ll be asked to upgrade.',
+    body: 'Go to Operations → Drivers and click "Add driver" (or "New" → "New driver" in the top bar). Under User Account choose "Invite New Driver" and enter their "Email Address" (or "Link Existing User" if shown). Fill in "Full Name" and any phone, ID and licence details, optionally pick an "Assigned Vehicle" and press +, then click "Create Driver". Document photos can be uploaded on the driver\'s page after saving. Admins can add drivers, and so can staff if the fleet allows it in Admin → Permissions; if your plan\'s driver limit is reached you\'ll be asked to upgrade.',
   },
   {
     id: 'invite-driver-app',
@@ -48,6 +57,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     title: 'Archive or restore a driver who left',
     keywords: ['archive', 'restore', 'driver left', 'remove driver', 'deactivate', 'former driver', 'unarchive', 'delete driver'],
     href: '/fleet/drivers',
+    perm: ['drivers', 'delete'],
     adminOnly: true,
     body: 'Open the driver (Operations → Drivers), scroll to "Archive Driver" at the bottom and click "Archive driver" → "Yes, archive". They can no longer sign in, any open shift is ended and their vehicles are freed, but their shifts, earnings, settlements and stats stay in your reports and they stop counting toward your plan\'s driver limit. To bring them back, open the "Archived" tab on Drivers, open the driver and click "Restore driver" → "Yes, restore". "Remove Driver" deletes permanently.',
   },
@@ -58,14 +68,16 @@ export const HELP_ARTICLES: HelpArticle[] = [
     title: 'Add a vehicle',
     keywords: ['vehicle', 'car', 'add vehicle', 'new vehicle', 'register car', 'add car', 'plate', 'registration'],
     href: '/fleet/vehicles',
+    perm: ['vehicles', 'create'],
     adminOnly: true,
-    body: 'Go to Operations → Vehicles and click "Add vehicle" (or "New" → "New vehicle" in the top bar). Enter "Registration Number", "Make" and "Model" (required), plus year, colour, "Current Mileage (km)" and status. Add the insurance and road licence expiry dates, optionally choose an "Assigned Driver" and press +, then click "Create Vehicle". Document files can be uploaded once the vehicle is saved. Only admins can add vehicles.',
+    body: 'Go to Operations → Vehicles and click "Add vehicle" (or "New" → "New vehicle" in the top bar). Enter "Registration Number", "Make" and "Model" (required), plus year, colour, "Current Mileage (km)" and status. Add the insurance and road licence expiry dates, optionally choose an "Assigned Driver" and press +, then click "Create Vehicle". Document files can be uploaded once the vehicle is saved. Admins can add vehicles, and so can staff if the fleet allows it in Admin → Permissions.',
   },
   {
     id: 'assign-driver-vehicle',
     title: 'Assign a driver to a vehicle',
     keywords: ['assign', 'assign driver', 'assign vehicle', 'link car', 'which car', 'driver car', 'unassign'],
     href: '/fleet/drivers',
+    perm: ['drivers', 'edit'],
     adminOnly: true,
     body: 'Open the driver (Operations → Drivers → click their name). In "Assigned Vehicles" choose a car in "Select vehicle to add...", click "Add", then "Save Assignments". Remove one with ✕ and save again. A driver can have more than one car. You can also pick an "Assigned Driver" when adding a vehicle, or an "Assigned Vehicle" when adding a driver. For day-by-day planning use Rosters instead.',
   },
@@ -104,6 +116,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     title: 'Create and publish a weekly roster',
     keywords: ['roster', 'schedule', 'rota', 'weekly roster', 'publish roster', 'plan week', 'notify drivers', 'copy roster'],
     href: '/fleet/rosters',
+    perm: ['rosters', 'create'],
     adminOnly: false,
     module: 'rostering',
     body: 'Open Operations → Rosters and click "New roster" (or "New" → "New roster" in the top bar). Pick "Week Starting", add a "Title" and optional notes. In the grid choose a driver for each vehicle and day; + in a cell adds a second driver. "Save Draft" keeps it private; "Save & Publish" publishes it and notifies the drivers on it, who see it under "My Roster" in the driver app. A published roster shows "Republish & Notify" after edits. "Copy to next week" on a roster card starts next week from it.',
@@ -170,6 +183,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     title: 'Log a service or repair',
     keywords: ['service', 'maintenance', 'repair', 'oil change', 'log service', 'schedule service', 'next service', 'garage'],
     href: '/fleet/services',
+    perm: ['services', 'create'],
     adminOnly: false,
     module: 'maintenance',
     body: 'Open Maintenance → Services and click "Schedule service" (or "New" → "New service", or "+ Add Service" on a vehicle\'s Service tab). Choose the "Vehicle", "Service Date", "Service Type" and "Mileage at Service (km)", then optionally "Next Service Mileage (km)", "Next Service Date", cost, provider, description and parts replaced, and click "Add Service". The Services page shows overdue, scheduled and completed jobs and a "Due soon" list by distance to the next service.',
@@ -179,6 +193,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     title: 'Set when a service counts as due soon',
     keywords: ['service due', 'due soon', 'service km', 'service interval', 'service warning', 'mileage threshold'],
     href: '/fleet/settings',
+    perm: ['settings', 'edit'],
     adminOnly: true,
     module: 'maintenance',
     body: 'Go to Settings → Maintenance → Servicing → "Service due soon within" (default 2,000 km, from 100 to 20,000). When a vehicle is this close to its "Next Service Mileage" it turns amber on Services and its profile, and the start-of-shift check warns. Enter the number and click "Save". The gear icon in the top bar on the Services page opens the same tab.',
@@ -188,6 +203,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     title: 'Report and track a damage',
     keywords: ['damage', 'scratch', 'dent', 'accident', 'report damage', 'repair cost', 'bodywork'],
     href: '/fleet/damages',
+    perm: ['damages', 'create'],
     adminOnly: false,
     module: 'maintenance',
     body: 'Open Maintenance → Damages and click the vehicle (or "Damages" on a vehicle\'s page). Click a zone on the car diagram or "+ Add Damage", choose the "Zone" and "Severity", describe it, set the status (Open, Monitoring or Repaired), add a repair cost, notes and photos, and click "Add Damage". Use "Edit" on a damage card to update it, e.g. mark it Repaired. Drivers can also attach damage photos when they start a shift.',
@@ -208,6 +224,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     title: 'Driver and vehicle documents and expiry dates',
     keywords: ['documents', 'expiry', 'licence', 'license', 'id card', 'police conduct', 'insurance', 'road licence', 'expiring', 'upload document'],
     href: '/fleet/drivers',
+    perm: ['drivers', 'edit'],
     adminOnly: true,
     body: 'On a driver\'s page, click a date under "ID & License" to set ID card, licence, police conduct or TAG licence expiry, and upload photos under "Documents & Attachments". For a vehicle, open its "Documents" tab for insurance and road licence expiry and files. Documents turn amber as expiry nears and red when urgent or expired, and appear under "Expiring soon" on the dashboard. Only admins can change the dates (staff can view them); the warning window is in Settings → Documents.',
   },
@@ -216,6 +233,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     title: 'Change when document expiry warnings start',
     keywords: ['warning days', 'expiry warning', 'document reminder', 'days before expiry', 'expiring soon', 'urgent'],
     href: '/fleet/settings',
+    perm: ['settings', 'edit'],
     adminOnly: true,
     body: 'Go to Settings → Documents → Document expiry. "Warn before a document expires" (default 30 days, 7–180) sets when ID cards, licences, police conduct, insurance and road licences turn amber and show in "Expiring soon". "Urgent when this close" (default 7) turns them red, and "Keep alerting about expired documents for" (default 90) stops alerts for long-expired ones. Enter a number and click "Save".',
   },
@@ -224,6 +242,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     title: 'Reminders and to-dos',
     keywords: ['reminder', 'to-do', 'todo', 'task', 'recurring task', 'assign task', 'due date'],
     href: '/fleet/reminders',
+    perm: ['reminders', 'create'],
     adminOnly: false,
     module: 'reminders',
     body: 'Admin → Reminders is your to-do list. Click "Add reminder", enter a "Title" and optionally a description, "Due date", "Remind me at", "Priority", who to "Assign to" and a "Recurring" schedule (Daily, Weekly, Monthly or Yearly), then click "Create". Tick the circle to mark it done. Staff see reminders they created or are assigned; what they can add or edit follows Admin → Permissions → Reminders.',
@@ -244,6 +263,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     title: 'Send a notification to drivers',
     keywords: ['notify', 'notification', 'push', 'broadcast', 'send message to all', 'email drivers', 'alert drivers', 'notification rules'],
     href: '/fleet/notifications',
+    perm: ['notifications', 'create'],
     adminOnly: true,
     module: 'reminders',
     body: 'Admins open Admin → Notify. On "Send Notification" enter a "Title" and "Message", an optional link, tick the channels (Dashboard Notification, Push Notification, Email) and choose "Recipients" — All Active Drivers, All Admins & Staff, Everyone or Specific Drivers — then click "Send Notification". "Automated Rules" → "+ Add Rule" sets up automatic alerts for document expiry, services due, shift reminders and roster changes; "History" shows what was sent.',
@@ -347,7 +367,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     keywords: ['permissions', 'roles', 'access', 'what staff can see', 'restrict', 'rights'],
     href: '/fleet/permissions',
     adminOnly: true,
-    body: 'Admins open Admin → Permissions ("Role Permissions"). Pick the "Staff" or "Driver" role, then switch View, Create, Edit and Delete on or off for each area (Dashboard, Drivers, Vehicles, Shifts, Rosters, Services, Damages, Notifications, Reports, Settings, Reminders). "Enable All" / "Disable All" change everything at once. Click "Save Changes". Admins always have full access. Right now these switches take effect for Reminders; other areas follow the standard admin and staff access.',
+    body: 'Admins open Admin → Permissions ("Role Permissions"). Pick the "Staff" or "Driver" role, then switch View, Create, Edit and Delete on or off for each area (Dashboard, Drivers, Vehicles, Shifts, Rosters, Services, Damages, Notifications, Reports, Settings, Reminders). "Enable All" / "Disable All" change everything at once. Locked cells show "Always" or a dash (hover for why). Click "Save Changes" — it takes effect straight away, everywhere (pages, buttons, the menu and Rovora AI). Admins always have full access; logins, passwords, billing and money pages stay with admins.',
   },
 
   // ───────────────────────────── Modules, integrations, API ─────────────────────────────
@@ -382,6 +402,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     title: 'Change your fleet name and business details',
     keywords: ['fleet name', 'company name', 'rename', 'vat', 'address', 'contact details', 'business details'],
     href: '/fleet/settings',
+    perm: ['settings', 'edit'],
     adminOnly: true,
     body: 'Admins go to Settings → General → Fleet details. Change "Fleet name" (shown across the dashboard and driver app), and optionally the legal name and VAT number printed on settlement PDFs, plus the office email, phone, website and address shown to drivers. Click "Save fleet details". Your sign-in address doesn\'t change.',
   },
@@ -390,6 +411,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     title: 'Add your logo and brand colour',
     keywords: ['logo', 'branding', 'brand colour', 'color', 'colours', 'customise', 'white label'],
     href: '/fleet/settings',
+    perm: ['settings', 'edit'],
     adminOnly: true,
     body: 'Admins go to Settings → Branding. Under "Logo" click "Upload logo" (PNG, JPG, WebP or SVG, up to 2 MB); it shows at the top-left of every page. Use "Replace logo" or "Remove" to change it. Under "Brand colour" pick a colour or type a hex code and click "Save colour" ("Reset" goes back to the default). The colour is used for buttons, links and highlights.',
   },
@@ -398,6 +420,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     title: 'Change currency and number format',
     keywords: ['currency', 'euro', 'pound', 'dollar', 'money format', 'decimal', 'number style', 'symbol'],
     href: '/fleet/settings',
+    perm: ['settings', 'edit'],
     adminOnly: true,
     body: 'Admins go to Settings → General → Money. "Currency" sets the currency for settlements, payslip PDFs, bookkeeping, adjustments and the dashboard; "Number style" sets the thousands and decimal marks and where the symbol goes (e.g. €1,234.56 or 1.234,56 €). Changes save as soon as you pick. Changing currency only changes the symbol — amounts already recorded aren\'t converted.',
   },

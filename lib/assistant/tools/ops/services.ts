@@ -167,6 +167,7 @@ export const servicesDueTool: AssistantTool = {
     },
   },
   roles: ['admin', 'staff'],
+  views: ['services'],
   module: 'maintenance',
   async run(ctx, args) {
     const withinKm = argInt(args, 'within_km', ctx.settings.serviceDueKm, 0, 50_000);

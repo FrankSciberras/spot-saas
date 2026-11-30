@@ -35,13 +35,53 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-11-permissions',
+    date: '2026-11-30',
+    dateHuman: 'November 2026',
+    title: 'Permissions that do what they say, and app invites for drivers without a login',
+    summary:
+      'Admin → Permissions now decides what your staff and drivers can see and do, everywhere in Rovora. Nothing changes until you change it: everyone keeps the access they have today.',
+    highlight: true,
+    items: [
+      {
+        tag: 'improved',
+        area: 'Staff',
+        text: 'Admin → Permissions now controls what staff can see and do in Drivers, Vehicles, Shifts, Rosters, Services, Damages, Notify, Settings, Reminders and the dashboard. Pages, buttons, the menu and Rovora AI all follow it.',
+      },
+      {
+        tag: 'new',
+        area: 'Staff',
+        text: 'Let staff add, edit or archive drivers and vehicles, send notifications or change fleet settings by switching it on for their role. Logins, passwords, billing and money stay with admins.',
+      },
+      {
+        tag: 'new',
+        area: 'Driver app',
+        text: 'Choose what drivers get in the app: their home screen, shift history, starting shifts, the fleet’s cars and damage counts, rosters, and whether they can edit their own details.',
+      },
+      {
+        tag: 'improved',
+        area: 'Staff',
+        text: 'The Permissions page shows what each role can really do today, and marks the boxes that don’t apply to a role instead of offering switches that did nothing.',
+      },
+      {
+        tag: 'new',
+        area: 'Drivers',
+        text: 'Invite a driver who has no login yet, for example one imported from Bolt, straight from their page with “Invite to the Driver App”.',
+      },
+      {
+        tag: 'fixed',
+        area: 'Staff',
+        text: 'Staff no longer see add, edit or renew buttons that their role can’t use.',
+      },
+    ],
+  },
+  {
     id: '2026-11-ai-help',
     date: '2026-11-30',
     dateHuman: 'November 2026',
     title: 'Rovora AI now helps with anything in Rovora, from a button on every page',
     summary:
       'Ask Rovora AI how to do something, where to find it or what’s new, as well as questions about your fleet. It’s one tap away in the corner of every dashboard page.',
-    highlight: true,
     items: [
       {
         tag: 'new',

@@ -23,6 +23,7 @@ export const fleetOverviewTool: AssistantTool = {
     'A snapshot of the whole fleet right now: drivers active / inactive, vehicles by status (active, in service, out of service), who is on shift now, how many documents are expired or expire soon (within the fleet’s warning window, 30 days unless changed in Settings), vehicles overdue / due soon for service, open damages, and open / overdue reminders. Use for "how is the fleet doing", "give me an overview", "how many drivers are working right now", or as a first step before drilling in with a more specific tool.',
   parameters: { type: 'object', properties: {} },
   roles: ['admin', 'staff'],
+  views: ['dashboard'],
   async run(ctx) {
     const until = new Date(`${ctx.today}T00:00:00Z`);
     until.setUTCDate(until.getUTCDate() + ctx.settings.docWarningDays);

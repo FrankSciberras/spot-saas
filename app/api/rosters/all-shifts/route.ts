@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient, createAdminClient } from '@/lib/supabase/server';
 import { getSession } from '@/lib/auth/session';
-import { permissionDenied, viewDenied } from '@/lib/permissions';
+import { viewDenied } from '@/lib/permissions';
 
 export async function GET() {
   try {

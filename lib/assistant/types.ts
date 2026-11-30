@@ -10,6 +10,8 @@
 // =============================================================================
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { PermissionResource } from '@/lib/types/database';
+import type { ResourcePermissions } from '@/lib/permissions-config';
 
 /** Who is asking. Drivers never reach the assistant; driver+also_staff counts as staff. */
 export type AssistantRole = 'admin' | 'staff';
@@ -68,6 +70,12 @@ export interface AssistantContext {
     safetyFair: number;
   };
   page?: AssistantPage;
+  /**
+   * What this person may do per area (Admin → Permissions). Tools with a
+   * `views` list are only offered when every listed area is viewable; the help
+   * guide uses it to say whether this person can do what an article describes.
+   */
+  perms?: Partial<Record<PermissionResource, ResourcePermissions>>;
 }
 
 /** A link to the dashboard page behind an answer. `href` must start with /fleet/. */
@@ -107,6 +115,8 @@ export interface AssistantTool {
   roles: AssistantRole[];
   /** Module that must be switched on for this fleet, if any. */
   module?: string;
+  /** Areas (Admin → Permissions) this person must be able to view to use it. */
+  views?: PermissionResource[];
   /**
    * Run the lookup. `args` comes from the model: treat it as untrusted input
    * and read it through the helpers in tools/args.ts. Throwing is fine — the

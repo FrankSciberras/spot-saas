@@ -53,6 +53,7 @@ export const getDriverTool: AssistantTool = {
     },
   },
   roles: ['admin', 'staff'],
+  views: ['drivers'],
   async run(ctx, args) {
     const driverId = argId(args, 'driver_id') ?? (ctx.page?.entity?.type === 'driver' ? ctx.page.entity.id : undefined);
     if (!driverId) return { data: { error: 'No driver given. Call find with the name first, then pass driver_id.' } };
