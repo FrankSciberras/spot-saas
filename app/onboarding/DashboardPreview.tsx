@@ -10,6 +10,9 @@ import styles from './onboarding.module.css';
  * the app, not a separate form. The name typed in the card appears in the
  * sidebar as you type.
  *
+ * Drawn in the light theme, which is what a new fleet's dashboard opens in
+ * (completeOnboardingAction saves it as the creator's theme).
+ *
  * Decoration only: hidden from screen readers, takes no clicks or focus, and
  * holds no data (the fleet doesn't exist yet). Sidebar entries come from the
  * real navigation list so it doesn't drift from the app.
@@ -23,7 +26,7 @@ export default function DashboardPreview({ fleetName }: { fleetName: string }) {
   }));
 
   return (
-    <div className="fleetTheme" data-fleet-theme="dark" style={st.root} aria-hidden inert>
+    <div className="fleetTheme" data-fleet-theme="light" style={st.root} aria-hidden inert>
       <div className="fleetCanvas" style={st.canvas}>
         <aside style={st.sidebar} className={styles.previewSidebar}>
           <div style={st.org}>

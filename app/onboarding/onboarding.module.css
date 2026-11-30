@@ -6,7 +6,7 @@
   position: relative;
   min-height: 100vh;
   min-height: 100dvh;
-  background: #0a0c11; /* the dashboard's own dark canvas, before the preview paints */
+  background: #f7f8fa; /* the dashboard's light canvas, before the preview paints */
   font-family: var(--font-geist, ui-sans-serif, system-ui, sans-serif);
   color: #0f172a;
 }
@@ -16,9 +16,9 @@
   position: fixed;
   inset: 0;
   z-index: 1;
-  background: rgba(6, 9, 16, 0.58);
-  backdrop-filter: blur(2.5px);
-  -webkit-backdrop-filter: blur(2.5px);
+  background: rgba(15, 18, 26, 0.42);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
 }
 
 .stage {
@@ -38,7 +38,7 @@
   padding: 30px 28px 24px;
   background: #fff;
   border-radius: 18px;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 30px 80px rgba(0, 0, 0, 0.45), 0 4px 14px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 30px 80px rgba(15, 18, 26, 0.35), 0 4px 14px rgba(15, 18, 26, 0.15);
   animation: stepIn 0.25s ease;
 }
 

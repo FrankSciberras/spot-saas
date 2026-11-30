@@ -63,6 +63,11 @@ export const RELEASES: Release[] = [
         area: 'Onboarding',
         text: 'The dashboard tour no longer pops up over your set-up steps. A small “Take the tour” offer appears in the corner instead.',
       },
+      {
+        tag: 'improved',
+        area: 'Settings',
+        text: 'New fleets now start on the light dashboard. Switch to dark any time in Settings → Preferences.',
+      },
     ],
   },
   {
