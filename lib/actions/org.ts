@@ -102,6 +102,21 @@ export async function completeOnboardingAction(
 
   await setActiveOrgCookie(orgId as string);
 
+  // New fleets open on the light dashboard. Saved as this person's own theme
+  // choice (Settings → Preferences) rather than by changing the catalog
+  // default, so existing users who never picked a theme keep the dark one
+  // they're used to. ignoreDuplicates: someone who already chose a theme (in
+  // another fleet) keeps it.
+  const { error: themeErr } = await createAdminClient()
+    .from('user_preferences')
+    .upsert(
+      { user_id: user.id, key: 'appearance.theme', value: 'light', updated_at: new Date().toISOString() },
+      { onConflict: 'user_id,key', ignoreDuplicates: true },
+    );
+  if (themeErr) {
+    console.error('completeOnboardingAction (light theme) failed:', themeErr);
+  }
+
   // The RPC always starts a standard 30-day trial. Set it to whatever trial is
   // on offer right now (the admin-set length, or a running campaign's).
   const trialDays = await getCurrentTrialDays();

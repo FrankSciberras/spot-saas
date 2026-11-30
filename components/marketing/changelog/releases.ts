@@ -35,13 +35,58 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-11-smoother-setup',
+    date: '2026-11-30',
+    dateHuman: 'November 2026',
+    title: 'A smoother start: set up your fleet and bring it in from Bolt without leaving the dashboard',
+    summary:
+      'Naming your fleet now happens right on top of your new dashboard, and Bolt fleets bring every driver and car across in a pop-up on the dashboard itself.',
+    highlight: true,
+    items: [
+      {
+        tag: 'improved',
+        area: 'Onboarding',
+        text: 'Naming your fleet now happens on top of a preview of your dashboard, with your fleet name appearing as you type.',
+      },
+      {
+        tag: 'improved',
+        area: 'Bolt',
+        text: 'New Bolt fleets land on their dashboard with a two-step pop-up: connect Bolt, then add every driver and car in one click, and watch the dashboard fill in behind it.',
+      },
+      {
+        tag: 'improved',
+        area: 'Bolt',
+        text: 'No Bolt key to hand? Choose “I’ll do this later” and pick it up any time from “Import from Bolt” on your dashboard.',
+      },
+      {
+        tag: 'improved',
+        area: 'Onboarding',
+        text: 'The dashboard tour no longer pops up over your set-up steps. A small “Take the tour” offer appears in the corner instead.',
+      },
+      {
+        tag: 'improved',
+        area: 'Settings',
+        text: 'New fleets now start on the light dashboard. Switch to dark any time in Settings → Preferences.',
+      },
+      {
+        tag: 'fixed',
+        area: 'Sign-up',
+        text: 'Signing up with your email could stop at “An unexpected error occurred” if the page had been open while we released an update. It now goes through every time.',
+      },
+      {
+        tag: 'fixed',
+        area: 'Platform',
+        text: 'Forms opened before an update (like naming your fleet) now reload into the new version instead of showing an error screen.',
+      },
+    ],
+  },
+  {
     id: '2026-11-archive-drivers',
     date: '2026-11-28',
     dateHuman: 'November 2026',
     title: 'Archive drivers who have left, keep their history',
     summary:
       'When a driver leaves, archive them instead of deleting them. They can no longer sign in, but their earnings, shifts and stats stay on your dashboard and in your reports.',
-    highlight: true,
     items: [
       {
         tag: 'new',

@@ -45,9 +45,23 @@ export function isConnectionError(error: Error): boolean {
   );
 }
 
+/**
+ * A Server Action from an older build. Next.js gives every Server Action a new
+ * ID on each build, so a page opened before a deploy calls an ID the new server
+ * doesn't know: it answers "Server action not found" and Next.js throws this.
+ * Seen on the set-up screen and anywhere a form posts to an action. Reloading
+ * picks up the new build and its IDs.
+ */
+export function isStaleActionError(error: Error): boolean {
+  return (
+    error.name === 'UnrecognizedActionError' ||
+    /Server Action "[^"]*" was not found on the server|failed-to-find-server-action/i.test(error.message ?? '')
+  );
+}
+
 /** Errors a single automatic reload fixes, with no need to make the user wait. */
 export function isReloadableNow(error: Error): boolean {
-  return isChunkLoadError(error) || isConnectionError(error);
+  return isChunkLoadError(error) || isConnectionError(error) || isStaleActionError(error);
 }
 
 /** Did an automatic reload already happen moments ago? Stops reload loops. */

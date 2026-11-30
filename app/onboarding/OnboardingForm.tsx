@@ -6,6 +6,7 @@ import { promoHeadline, type TrialCopy } from '@/lib/billing/trial-offer';
 import { rovoraFontVars } from '@/lib/rovoraFonts';
 import { HEARD_ABOUT_OPTIONS, RIDE_PLATFORM_OPTIONS, type RidePlatform } from '@/lib/analytics/constants';
 import { ONBOARDING_PROGRESS_PATH } from '@/lib/analytics/signup-funnel';
+import DashboardPreview from './DashboardPreview';
 import styles from './onboarding.module.css';
 
 /**
@@ -38,8 +39,11 @@ function reportOpened() {
  *
  * What to do next lives in the dashboard's getting-started checklist. The one
  * extra tap — which ride apps the drivers work on — is optional and costs no
- * screen: a Bolt fleet is sent to the Bolt page, where connecting brings every
- * driver and car in at once, instead of an empty dashboard.
+ * screen: a Bolt fleet lands on the dashboard with the Bolt import open, where
+ * connecting brings every driver and car in at once.
+ *
+ * The card sits over a dimmed preview of that dashboard (DashboardPreview), with
+ * the fleet name filling in as it's typed — the last step before the app.
  */
 export default function OnboardingForm({ trial }: { trial: TrialCopy }) {
   const promo = promoHeadline(trial);
@@ -78,103 +82,109 @@ export default function OnboardingForm({ trial }: { trial: TrialCopy }) {
 
   return (
     <div className={`${styles.page} ${rovoraFontVars}`}>
-      <div className={styles.inner}>
-        <div className={styles.head}>
-          <div className={styles.brand}>
-            <img src="/logo-full.png" alt="Rovora" className={styles.brandLogo} />
-          </div>
-          <h1>Name your fleet</h1>
-          <p>
-            That’s all we need — you’ll be in your dashboard in a few seconds.{' '}
-            <strong>{trial.freeLabel}, no card required.</strong>
-          </p>
-          {promo && (
-            <p className={styles.promo}>
-              <strong>{promo.tag}:</strong> {promo.text}
+      {/* The dashboard they're about to land in, dimmed behind the card. */}
+      <DashboardPreview fleetName={name} />
+      <div className={styles.scrim} aria-hidden />
+
+      <div className={styles.stage}>
+        <div className={styles.inner} role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+          <div className={styles.head}>
+            <div className={styles.brand}>
+              <img src="/logo-full.png" alt="Rovora" className={styles.brandLogo} />
+            </div>
+            <h1 id="onboarding-title">Name your fleet</h1>
+            <p>
+              That’s all we need — you’ll be in your dashboard in a few seconds.{' '}
+              <strong>{trial.freeLabel}, no card required.</strong>
             </p>
-          )}
-        </div>
-
-        {error && <div className={styles.error}>{error}</div>}
-
-        <form className={styles.formWrap} onSubmit={submit}>
-          <label htmlFor="fleet-name" className={styles.fieldLabel}>Fleet or company name</label>
-          <input
-            id="fleet-name"
-            type="text"
-            className={styles.input}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Acme Cabs"
-            autoComplete="organization"
-            maxLength={120}
-            autoFocus
-          />
-          <p className={styles.fieldHint}>You can change it later in Settings.</p>
-
-          <div className={styles.fieldLabel} id="platforms-label" style={{ marginTop: 18 }}>
-            Which apps do your drivers work on? <span className={styles.optional}>(optional)</span>
-          </div>
-          <div className={styles.chips} role="group" aria-labelledby="platforms-label">
-            {RIDE_PLATFORM_OPTIONS.map((o) => (
-              <button
-                key={o.id}
-                type="button"
-                className={styles.chip}
-                aria-pressed={platforms.includes(o.id)}
-                onClick={() => togglePlatform(o.id)}
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
-          {platforms.includes('bolt') && (
-            <p className={styles.fieldHint}>
-              Great — next you&rsquo;ll connect Bolt and bring all your drivers and cars across in one go.
-            </p>
-          )}
-
-          <label htmlFor="heard-about" className={styles.fieldLabel} style={{ marginTop: 18 }}>
-            How did you hear about Rovora? <span className={styles.optional}>(optional)</span>
-          </label>
-          <select
-            id="heard-about"
-            className={`${styles.input} ${styles.select}`}
-            value={heardAbout}
-            onChange={(e) => setHeardAbout(e.target.value)}
-          >
-            <option value="">Choose one…</option>
-            {HEARD_ABOUT_OPTIONS.map((o) => (
-              <option key={o.id} value={o.id}>{o.label}</option>
-            ))}
-          </select>
-
-          <button
-            type="submit"
-            className={`${styles.btn} ${styles.btnPrimary} ${styles.btnFull} ${styles.btnLg}`}
-            style={{ marginTop: 22 }}
-            disabled={isPending || !name.trim()}
-          >
-            {isPending ? (
-              <>
-                <span className={styles.spinner} />
-                Creating your fleet…
-              </>
-            ) : (
-              'Create my fleet'
+            {promo && (
+              <p className={styles.promo}>
+                <strong>{promo.tag}:</strong> {promo.text}
+              </p>
             )}
-          </button>
+          </div>
 
-          <ul className={styles.perks}>
-            <li>Every feature switched on — turn tools off any time from Integrations</li>
-            <li>Add vehicles and drivers from your dashboard, at your own pace</li>
-            <li>Nothing is charged when the free period ends — you choose a plan only if you want to keep going</li>
-          </ul>
-        </form>
+          {error && <div className={styles.error}>{error}</div>}
 
-        <p className={styles.foot}>
-          Want us to set it up with you? <a href="/contact?topic=onboarding#form">Book a 15-minute walkthrough</a>
-        </p>
+          <form className={styles.formWrap} onSubmit={submit}>
+            <label htmlFor="fleet-name" className={styles.fieldLabel}>Fleet or company name</label>
+            <input
+              id="fleet-name"
+              type="text"
+              className={styles.input}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Acme Cabs"
+              autoComplete="organization"
+              maxLength={120}
+              autoFocus
+            />
+            <p className={styles.fieldHint}>You can change it later in Settings.</p>
+
+            <div className={styles.fieldLabel} id="platforms-label" style={{ marginTop: 18 }}>
+              Which apps do your drivers work on? <span className={styles.optional}>(optional)</span>
+            </div>
+            <div className={styles.chips} role="group" aria-labelledby="platforms-label">
+              {RIDE_PLATFORM_OPTIONS.map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  className={styles.chip}
+                  aria-pressed={platforms.includes(o.id)}
+                  onClick={() => togglePlatform(o.id)}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+            {platforms.includes('bolt') && (
+              <p className={styles.fieldHint}>
+                Great — next you&rsquo;ll connect Bolt and bring all your drivers and cars across in one go.
+              </p>
+            )}
+
+            <label htmlFor="heard-about" className={styles.fieldLabel} style={{ marginTop: 18 }}>
+              How did you hear about Rovora? <span className={styles.optional}>(optional)</span>
+            </label>
+            <select
+              id="heard-about"
+              className={`${styles.input} ${styles.select}`}
+              value={heardAbout}
+              onChange={(e) => setHeardAbout(e.target.value)}
+            >
+              <option value="">Choose one…</option>
+              {HEARD_ABOUT_OPTIONS.map((o) => (
+                <option key={o.id} value={o.id}>{o.label}</option>
+              ))}
+            </select>
+
+            <button
+              type="submit"
+              className={`${styles.btn} ${styles.btnPrimary} ${styles.btnFull} ${styles.btnLg}`}
+              style={{ marginTop: 22 }}
+              disabled={isPending || !name.trim()}
+            >
+              {isPending ? (
+                <>
+                  <span className={styles.spinner} />
+                  Creating your fleet…
+                </>
+              ) : (
+                'Create my fleet'
+              )}
+            </button>
+
+            <ul className={styles.perks}>
+              <li>Every feature switched on — turn tools off any time from Integrations</li>
+              <li>Add vehicles and drivers from your dashboard, at your own pace</li>
+              <li>Nothing is charged when the free period ends — you choose a plan only if you want to keep going</li>
+            </ul>
+          </form>
+
+          <p className={styles.foot}>
+            Want us to set it up with you? <a href="/contact?topic=onboarding#form">Book a 15-minute walkthrough</a>
+          </p>
+        </div>
       </div>
     </div>
   );

@@ -4,12 +4,10 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
-import {
-  requestPasswordResetAction,
-  requestSignupCodeAction,
-  resendSignupCodeAction,
-  type SignupVerifyType,
-} from '@/lib/actions/auth-email';
+import type { SignupVerifyType } from '@/lib/actions/auth-email';
+// A fixed API route, not Server Actions: a sign-up page opened before a deploy
+// must still work after it (see app/api/auth/email/route.ts).
+import { requestPasswordReset, requestSignupCode, resendSignupCode } from '@/lib/auth/email-client';
 import { RESET_RESEND_COOLDOWN, SIGNUP_RESEND_COOLDOWN } from '@/lib/auth/email-limits';
 import { rovoraFontVars } from '@/lib/rovoraFonts';
 import { safeInternalPath } from '@/lib/utils/safeRedirect';
@@ -193,7 +191,7 @@ function LoginPageContent({ trial, testimonial }: SignupExtras) {
         // Unconfirmed account — send a fresh code and route to the code screen.
         if (/email not confirmed/i.test(signInError.message)) {
           setError('');
-          const res = await resendSignupCodeAction(email);
+          const res = await resendSignupCode(email);
           if (res.ok) {
             setVerifyType(res.verifyType ?? 'email');
             setSuccessMessage(`Your email isn’t verified yet. We’ve sent a fresh code to ${email}.`);
@@ -235,7 +233,7 @@ function LoginPageContent({ trial, testimonial }: SignupExtras) {
     setLoading(true);
 
     try {
-      const res = await requestPasswordResetAction(address);
+      const res = await requestPasswordReset(address);
 
       // Rate-limited (a recent send, or too many this hour). Show the inbox view
       // with the countdown so they know when they can try again.
@@ -294,7 +292,7 @@ function LoginPageContent({ trial, testimonial }: SignupExtras) {
     try {
       // Creates the (unconfirmed) account server-side and emails a 6-digit code
       // via Resend — Supabase's own mailer is bypassed (see lib/actions/auth-email).
-      const res = await requestSignupCodeAction(email, password);
+      const res = await requestSignupCode(email, password);
 
       if (!res.ok) {
         setError(res.error || 'Could not create the account. Please try again.');
@@ -375,7 +373,7 @@ function LoginPageContent({ trial, testimonial }: SignupExtras) {
 
     try {
       // Server-side resend through Resend (never Supabase SMTP).
-      const res = await resendSignupCodeAction(email);
+      const res = await resendSignupCode(email);
       if (!res.ok) {
         setError(res.error || 'Could not send a new code. Please try again.');
         trackSignupError(res.error, 'Email');

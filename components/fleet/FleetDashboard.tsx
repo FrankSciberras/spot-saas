@@ -1,10 +1,12 @@
 'use client';
 
 import type { CSSProperties, ReactNode } from 'react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import FleetIcon from './FleetIcon';
 import GettingStartedCard, { type OnboardingState } from './GettingStartedCard';
+import BoltSetupDialog from './BoltSetupDialog';
+import type { ImportPanelData } from '@/lib/bolt/import-panel';
 import { useEnabledModules } from './FleetModulesProvider';
 import { useFleetSetting } from './FleetSettingsProvider';
 import { EarningsLineChart, ProfitDonut, ExpenseBars, Sparkline, UtilRing, type EarningsDatum, type ExpenseDatum } from './FleetCharts';
@@ -48,6 +50,10 @@ interface FleetDashboardProps {
   recentShifts: RecentShift[];
   /** Getting-started checklist state (admin only). Omitted → card not shown. */
   onboarding?: OnboardingState;
+  /** The Bolt import panel, once Bolt is connected but the fleet is still empty. */
+  boltImportPanel?: ImportPanelData | null;
+  /** Open the "bring your fleet in from Bolt" pop-up straight away (a new Bolt fleet, just signed up). */
+  openBoltSetup?: boolean;
 }
 
 export default function FleetDashboard({
@@ -60,10 +66,24 @@ export default function FleetDashboard({
   expiringDocs,
   recentShifts,
   onboarding,
+  boltImportPanel = null,
+  openBoltSetup = false,
 }: FleetDashboardProps) {
+  const boltStage = isAdmin ? onboarding?.boltImport ?? null : null;
+  const [boltOpen, setBoltOpen] = useState(openBoltSetup && boltStage !== null);
+  const closeBolt = useCallback(() => setBoltOpen(false), []);
+
+  // Arrived with ?setup=bolt (straight from sign-up): drop it from the address
+  // so a reload, or a bookmark, doesn't pop the set-up open again.
+  useEffect(() => {
+    if (!openBoltSetup) return;
+    window.history.replaceState(null, '', window.location.pathname);
+  }, [openBoltSetup]);
+
   return (
     <>
-      {isAdmin && onboarding && <GettingStartedCard state={onboarding} />}
+      {isAdmin && onboarding && <GettingStartedCard state={onboarding} onOpenBolt={() => setBoltOpen(true)} />}
+      {boltOpen && <BoltSetupDialog stage={boltStage} importPanel={boltImportPanel} onClose={closeBolt} />}
 
       <HeroStrip userName={userName} stats={stats} totals={totals} financialSeries={financialSeries} isAdmin={isAdmin} />
 

@@ -48,7 +48,14 @@ const STEPS: Step[] = [
  * the admin dismisses it. This is the low-friction whole-dashboard onboarding —
  * a checklist, not a forced tour.
  */
-export default function GettingStartedCard({ state }: { state: OnboardingState }) {
+export default function GettingStartedCard({
+  state,
+  onOpenBolt,
+}: {
+  state: OnboardingState;
+  /** Opens the Bolt set-up pop-up on the dashboard (otherwise the button goes to the Bolt page). */
+  onOpenBolt?: () => void;
+}) {
   const enabledModules = useEnabledModules();
   const [dismissed, setDismissed] = useState(false);
 
@@ -110,9 +117,15 @@ export default function GettingStartedCard({ state }: { state: OnboardingState }
                 : 'Connect your Bolt account and every driver and car is added for you. Or add them by hand below.'}
             </span>
           </span>
-          <Link href={state.boltImport === 'finish' ? '/fleet/bolt#bolt-import' : '/fleet/bolt'} className="btn btn-sm btn-primary">
-            {state.boltImport === 'finish' ? 'Add my fleet' : 'Import from Bolt'}
-          </Link>
+          {onOpenBolt ? (
+            <button type="button" className="btn btn-sm btn-primary" onClick={onOpenBolt}>
+              {state.boltImport === 'finish' ? 'Add my fleet' : 'Import from Bolt'}
+            </button>
+          ) : (
+            <Link href={state.boltImport === 'finish' ? '/fleet/bolt#bolt-import' : '/fleet/bolt'} className="btn btn-sm btn-primary">
+              {state.boltImport === 'finish' ? 'Add my fleet' : 'Import from Bolt'}
+            </Link>
+          )}
         </div>
       )}
 
