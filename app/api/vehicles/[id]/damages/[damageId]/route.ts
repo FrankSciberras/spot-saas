@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { createClient, createAdminClient } from '@/lib/supabase/server';
 import { getSession, isAdminOrStaff } from '@/lib/auth/session';
 import { createAuditLogEntry, getAuditActor } from '@/lib/audit/log';
 import type { UpdateDamageInput } from '@/lib/types/database';
+import { permissionDenied, viewDenied } from '@/lib/permissions';
 
 interface RouteParams {
   params: Promise<{ id: string; damageId: string }>;
@@ -20,6 +21,8 @@ export async function GET(request: Request, { params }: RouteParams) {
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const viewBlocked = await viewDenied(session, 'damages');
+    if (viewBlocked) return viewBlocked;
 
     const { data: damage, error } = await supabase
       .from('vehicle_damages')
@@ -60,6 +63,8 @@ export async function PUT(request: Request, { params }: RouteParams) {
     if (!isAdminOrStaff(session)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
+    const denied = await permissionDenied(session, 'damages', 'edit');
+    if (denied) return denied;
 
     const actor = await getAuditActor(session.id);
 
@@ -131,15 +136,16 @@ export async function PUT(request: Request, { params }: RouteParams) {
 export async function DELETE(request: Request, { params }: RouteParams) {
   try {
     const { id, damageId } = await params;
-    const supabase = await createClient();
 
     const session = await getSession();
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (session.role !== 'admin') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
+    // Admins, or staff allowed to delete damages (Admin → Permissions). RLS only
+    // lets admins delete, so staff use the service role — scoped to the fleet below.
+    const denied = await permissionDenied(session, 'damages', 'delete');
+    if (denied) return denied;
+    const supabase = session.role === 'admin' ? await createClient() : createAdminClient();
 
     const { error } = await supabase
       .from('vehicle_damages')

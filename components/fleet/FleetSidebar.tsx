@@ -22,6 +22,7 @@ import {
   type NavItem,
 } from './navConfig';
 import { useCollapsedNavGroups } from './useCollapsedNavGroups';
+import { useCan, usePermissionSnapshot } from './FleetPermissionsProvider';
 import FleetIcon from './FleetIcon';
 import { badgeText, useUnreadMessages } from '@/components/messages/useUnreadMessages';
 
@@ -68,6 +69,8 @@ function DriverShiftFab({ driverId }: { driverId: string | null }) {
   const pathname = usePathname();
   const [onShift, setOnShift] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Admin → Permissions → Driver: starting a shift can be switched off (ending one never is).
+  const canStart = useCan()('shifts', 'create');
 
   // Re-check whenever the driver navigates (e.g. right after starting a shift).
   useEffect(() => {
@@ -106,6 +109,7 @@ function DriverShiftFab({ driverId }: { driverId: string | null }) {
   const handlePress = async () => {
     if (busy) return;
     if (!onShift) {
+      if (!canStart) return;
       router.push('/driver/go-online');
       return;
     }
@@ -120,14 +124,16 @@ function DriverShiftFab({ driverId }: { driverId: string | null }) {
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
       <button
         onClick={handlePress}
-        disabled={busy}
+        disabled={busy || (!onShift && !canStart)}
         aria-label={onShift ? 'End shift' : 'Go online'}
+        title={!onShift && !canStart ? 'Your fleet hasn’t switched on starting shifts in the app' : undefined}
         style={{
           width: 52,
           height: 52,
           borderRadius: '50%',
           marginTop: -20,
           background: onShift ? 'var(--neg)' : 'var(--accent)',
+          opacity: !onShift && !canStart ? 0.4 : 1,
           color: '#fff',
           border: '4px solid var(--bg-1)',
           boxShadow: '0 6px 16px rgba(0, 0, 0, 0.35)',
@@ -181,6 +187,7 @@ export default function FleetSidebar({
   const pathname = usePathname();
   const { logoUrl } = useBranding();
   const enabledModules = useEnabledModules();
+  const permissions = usePermissionSnapshot();
   const { theme } = useFleetTheme();
   const unreadMessages = useUnreadMessages();
 
@@ -222,6 +229,7 @@ export default function FleetSidebar({
       alsoStaff: user?.also_staff,
       enabledModules,
       isDriver,
+      permissions,
     });
 
   const isActive = (href: string) =>

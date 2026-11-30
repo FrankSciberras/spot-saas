@@ -32,6 +32,7 @@ export const documentsExpiringTool: AssistantTool = {
     },
   },
   roles: ['admin', 'staff'],
+  views: ['drivers', 'vehicles'],
   async run(ctx, args) {
     const withinDays = argInt(args, 'within_days', ctx.settings.docWarningDays, 0, 365);
     const includeExpired = args.include_expired !== false;

@@ -4,6 +4,7 @@ import { getSession, isAdminOrStaff } from '@/lib/auth/session';
 import { getFleetSettings } from '@/lib/settings/server';
 import { createAuditLogEntry, getAuditActor } from '@/lib/audit/log';
 import type { CreateDamageInput } from '@/lib/types/database';
+import { permissionDenied, viewDenied } from '@/lib/permissions';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -21,6 +22,8 @@ export async function GET(request: Request, { params }: RouteParams) {
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const viewBlocked = await viewDenied(session, 'damages');
+    if (viewBlocked) return viewBlocked;
 
     const { data: damages, error } = await supabase
       .from('vehicle_damages')
@@ -60,6 +63,8 @@ export async function POST(request: Request, { params }: RouteParams) {
     if (!isAdminOrStaff(session)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
+    const denied = await permissionDenied(session, 'damages', 'create');
+    if (denied) return denied;
 
     const actor = await getAuditActor(session.id);
 

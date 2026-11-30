@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth/session';
 import { createAdminClient } from '@/lib/supabase/server';
 import { getLiveTrackingSettings } from '@/lib/tracking/live-tracking';
+import { permissionDenied } from '@/lib/permissions';
 
 // =============================================================================
 // LIVE LOCATION DURING SHIFTS (per-fleet toggle)
@@ -38,9 +39,9 @@ export async function PUT(request: Request) {
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
-  if (user.role !== 'admin') {
-    return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
-  }
+  // Admins, or staff allowed to edit Settings (Admin → Permissions).
+  const denied = await permissionDenied(user, 'settings', 'edit');
+  if (denied) return denied;
 
   // { value } = "Live location during shifts"; { require } = the fleet rule
   // "Require location to start a shift".

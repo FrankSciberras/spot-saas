@@ -49,6 +49,7 @@ export const getVehicleTool: AssistantTool = {
     },
   },
   roles: ['admin', 'staff'],
+  views: ['vehicles'],
   async run(ctx, args) {
     const vehicleId = argId(args, 'vehicle_id') ?? (ctx.page?.entity?.type === 'vehicle' ? ctx.page.entity.id : undefined);
     if (!vehicleId) return { data: { error: 'No vehicle given. Call find with the plate or model first, then pass vehicle_id.' } };

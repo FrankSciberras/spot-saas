@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth/session';
 import { createAdminClient } from '@/lib/supabase/server';
 import { shiftCheckFromOrg } from '@/lib/shifts/shift-check';
+import { permissionDenied } from '@/lib/permissions';
 
 /**
  * GET/PUT /api/fleet/shift-check — the fleet's "Long shift check" setting
@@ -22,7 +23,9 @@ export async function GET() {
 export async function PUT(request: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (session.role !== 'admin') return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
+  // Admins, or staff allowed to edit Settings (Admin → Permissions).
+  const denied = await permissionDenied(session, 'settings', 'edit');
+  if (denied) return denied;
 
   const body = await request.json().catch(() => ({}));
   const update: Record<string, unknown> = {};

@@ -44,6 +44,7 @@ export const damagesTool: AssistantTool = {
     },
   },
   roles: ['admin', 'staff'],
+  views: ['damages'],
   async run(ctx, args) {
     const status = argEnum(args, 'status', STATUSES, 'unrepaired');
     const severity = argEnum(args, 'severity', SEVERITIES, 'any');

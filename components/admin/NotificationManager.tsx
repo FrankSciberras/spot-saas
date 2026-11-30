@@ -37,6 +37,10 @@ interface NotificationManagerProps {
   initialRules: NotificationRule[];
   initialLogs: NotificationLog[];
   drivers: Driver[];
+  /** Admin → Permissions → Notify (admins always). Create = send + add rules. */
+  canCreate?: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
 }
 
 const TRIGGER_TYPES = [
@@ -77,7 +81,10 @@ const ACTION_PAGES = [
 export default function NotificationManager({ 
   initialRules, 
   initialLogs,
-  drivers
+  drivers,
+  canCreate = true,
+  canEdit = true,
+  canDelete = true,
 }: NotificationManagerProps) {
   // What a rule uses when it doesn't set its own days / distance (Settings).
   const fleetExpiryDays = useFleetSetting('documents.expiry_warning_days');
@@ -297,12 +304,14 @@ export default function NotificationManager({
         >
           Automated Rules
         </button>
-        <button 
-          className={`${styles.tab} ${activeTab === 'send' ? styles.active : ''}`}
-          onClick={() => setActiveTab('send')}
-        >
-          Send Notification
-        </button>
+        {canCreate && (
+          <button 
+            className={`${styles.tab} ${activeTab === 'send' ? styles.active : ''}`}
+            onClick={() => setActiveTab('send')}
+          >
+            Send Notification
+          </button>
+        )}
         <button 
           className={`${styles.tab} ${activeTab === 'history' ? styles.active : ''}`}
           onClick={() => setActiveTab('history')}
@@ -316,9 +325,11 @@ export default function NotificationManager({
         <div className={styles.section}>
           <div className={styles.sectionHeader}>
             <h3>Automated Notification Rules</h3>
-            <button className="btn btn-primary" onClick={() => openEditModal()}>
-              + Add Rule
-            </button>
+            {canCreate && (
+              <button className="btn btn-primary" onClick={() => openEditModal()}>
+                + Add Rule
+              </button>
+            )}
           </div>
 
           <div className={styles.rulesList}>
@@ -336,22 +347,27 @@ export default function NotificationManager({
                       <input 
                         type="checkbox" 
                         checked={rule.is_active}
+                        disabled={!canEdit}
                         onChange={() => toggleRuleActive(rule)}
                       />
                       <span className={styles.toggleSlider}></span>
                     </label>
-                    <button 
-                      className={styles.editBtn}
-                      onClick={() => openEditModal(rule)}
-                    >
-                      Edit
-                    </button>
-                    <button 
-                      className={styles.deleteBtn}
-                      onClick={() => deleteRule(rule.id)}
-                    >
-                      Delete
-                    </button>
+                    {canEdit && (
+                      <button 
+                        className={styles.editBtn}
+                        onClick={() => openEditModal(rule)}
+                      >
+                        Edit
+                      </button>
+                    )}
+                    {canDelete && (
+                      <button 
+                        className={styles.deleteBtn}
+                        onClick={() => deleteRule(rule.id)}
+                      >
+                        Delete
+                      </button>
+                    )}
                   </div>
                 </div>
                 <div className={styles.ruleDetails}>

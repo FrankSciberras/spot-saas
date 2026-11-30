@@ -4,9 +4,11 @@ import FleetShell from '@/components/fleet/FleetShell';
 import FleetPageHeader from '@/components/fleet/FleetPageHeader';
 import RosterView from '@/components/driver/RosterView';
 import styles from './roster.module.css';
+import { requireDriverPermission } from '@/lib/permissions';
 
 export default async function DriverRosterPage() {
   const user = await requireRole(['driver', 'admin', 'staff']);
+  await requireDriverPermission(user, 'rosters', 'view');
   const supabase = await createClient();
 
   // Get driver record — for the ACTIVE fleet (a driver in two fleets has two rows).

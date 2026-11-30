@@ -4,6 +4,7 @@ import { getSession } from '@/lib/auth/session';
 import { sendPushNotification } from '@/lib/notifications/push';
 import { sendEmailNotification } from '@/lib/notifications/email';
 import { orgAdminStaffUsers } from '@/lib/notifications/recipients';
+import { permissionDenied } from '@/lib/permissions';
 
 /**
  * POST /api/notifications/send
@@ -15,15 +16,16 @@ import { orgAdminStaffUsers } from '@/lib/notifications/recipients';
  * explicitly onto every inserted notification so it lands in the right fleet.
  */
 export async function POST(request: Request) {
-  const supabase = await createClient();
   const session = await getSession();
 
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
-  if (session.role !== 'admin') {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-  }
+  // Admins, or staff allowed by Admin → Permissions (Notify → create). RLS only lets admins
+  // write here, so staff use the service role — every query below is scoped to the fleet.
+  const denied = await permissionDenied(session, 'notifications', 'create');
+  if (denied) return denied;
+  const supabase = session.role === 'admin' ? await createClient() : createAdminClient();
   const orgId = session.organization_id;
 
   const body = await request.json();

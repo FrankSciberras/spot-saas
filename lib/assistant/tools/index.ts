@@ -20,6 +20,8 @@ const BY_NAME = new Map(ALL_TOOLS.map((t) => [t.name, t]));
 export function toolAllowed(tool: AssistantTool, ctx: AssistantContext): boolean {
   if (!tool.roles.includes(ctx.role)) return false;
   if (tool.module && !ctx.modules.has(tool.module)) return false;
+  // Admin → Permissions: staff only see what their role may view.
+  if (tool.views && ctx.perms && tool.views.some((r) => ctx.perms![r]?.can_view === false)) return false;
   return true;
 }
 
@@ -60,7 +62,9 @@ export async function runToolCall(ctx: AssistantContext, name: string, rawArgs: 
   if (!toolAllowed(tool, ctx)) {
     const why = !tool.roles.includes(ctx.role)
       ? 'This information is only available to fleet admins.'
-      : `The ${tool.module} module is switched off for this fleet (it can be turned on in Integrations).`;
+      : tool.module && !ctx.modules.has(tool.module)
+        ? `The ${tool.module} module is switched off for this fleet (it can be turned on in Integrations).`
+        : 'Your role doesn’t have access to this in this fleet (a fleet admin can change that in Admin → Permissions).';
     return { name, ok: false, sources: [], content: JSON.stringify({ not_allowed: why }) };
   }
 

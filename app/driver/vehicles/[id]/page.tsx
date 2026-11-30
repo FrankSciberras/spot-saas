@@ -7,6 +7,7 @@ import FleetShell from '@/components/fleet/FleetShell';
 import type { Vehicle, FileRecord } from '@/lib/types/database';
 import styles from '@/components/admin/AdminForms.module.css';
 import { DocumentIcon, ShieldIcon, RoadLicenseIcon, LogbookIcon, FolderIcon } from '@/components/shared/DocIcons';
+import { requireDriverPermission } from '@/lib/permissions';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -18,6 +19,7 @@ interface PageProps {
 export default async function DriverVehicleDetailPage({ params }: PageProps) {
   const { id } = await params;
   const user = await requireRole(['driver']);
+  await requireDriverPermission(user, 'vehicles', 'view');
   const supabase = await createClient();
 
   const { data: vehicle, error } = await supabase

@@ -3,11 +3,14 @@ import { requireModule } from '@/lib/modules/guard';
 import { createClient } from '@/lib/supabase/server';
 import FleetShell from '@/components/fleet/FleetShell';
 import RosterEditor from '@/components/admin/RosterEditor';
+import { can, requirePermission } from '@/lib/permissions';
 
 export default async function NewRosterPage() {
   const user = await requireRole(['admin', 'staff']);
   await requireModule(user.organization_id, 'rostering');
+  await requirePermission(user, 'rosters', 'create');
   const isAdmin = user.role === 'admin';
+  const canAddDriver = await can(user, 'drivers', 'create');
   const supabase = await createClient();
 
   // Get all vehicles (active preferred, but show all if none active)
@@ -55,6 +58,8 @@ export default async function NewRosterPage() {
         drivers={drivers || []}
         mode="create"
         isAdmin={isAdmin}
+        canAddDriver={canAddDriver}
+        canSave
       />
     </FleetShell>
   );

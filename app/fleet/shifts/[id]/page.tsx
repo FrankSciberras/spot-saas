@@ -10,6 +10,7 @@ import ClickableImage from '@/components/shared/ClickableImage';
 import { signStorageUrl } from '@/lib/storage/signed';
 import styles from '@/components/admin/AdminForms.module.css';
 import shiftStyles from '../shifts.module.css';
+import { can, requirePermission } from '@/lib/permissions';
 
 interface ShiftWithRelations {
   id: string;
@@ -44,6 +45,8 @@ export default async function ShiftDetailPage({ params }: PageProps) {
   // Checks the fleet doesn't ask for (Settings → Shifts) aren't shown as "not checked".
   const fleetSettings = await getFleetSettings(user.organization_id);
   await requireModule(user.organization_id, 'rostering');
+  await requirePermission(user, 'shifts', 'view');
+  const canEdit = await can(user, 'shifts', 'edit');
   const supabase = await createClient();
 
   const timeZone = process.env.NEXT_PUBLIC_TIME_ZONE || 'Europe/Malta';
@@ -130,11 +133,13 @@ export default async function ShiftDetailPage({ params }: PageProps) {
             </span>
           </div>
         </div>
-        <div className={styles.pageActions}>
-          <Link href={`/fleet/shifts/${shiftData.id}/edit`} className="btn btn-primary">
-            Edit Shift
-          </Link>
-        </div>
+        {canEdit && (
+          <div className={styles.pageActions}>
+            <Link href={`/fleet/shifts/${shiftData.id}/edit`} className="btn btn-primary">
+              Edit Shift
+            </Link>
+          </div>
+        )}
       </div>
 
       {/* Quick Stats */}

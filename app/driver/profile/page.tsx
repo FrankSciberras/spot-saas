@@ -9,6 +9,7 @@ import ChangePasswordForm from '@/components/shared/ChangePasswordForm';
 import DriverSelfService from '@/components/driver/DriverSelfService';
 import type { Driver, Vehicle, User } from '@/lib/types/database';
 import styles from './profile.module.css';
+import { canAsDriver } from '@/lib/permissions';
 
 interface DriverWithRelations extends Driver {
   users: User | null;
@@ -254,8 +255,9 @@ export default async function DriverProfilePage() {
           </div>
         </div>
 
-        {/* Self-service: edit own contact details + upload documents (drivers only) */}
-        {user.role === 'driver' && (
+        {/* Self-service: edit own contact details + upload documents (drivers only,
+            when the fleet allows it — Admin → Permissions → Driver → Drivers → Edit) */}
+        {user.role === 'driver' && (await canAsDriver(user, 'drivers', 'edit')) && (
           <DriverSelfService
             driverId={driverData.id}
             initialPhone={driverData.phone}

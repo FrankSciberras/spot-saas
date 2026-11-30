@@ -4,8 +4,76 @@ import { createAdminClient } from '@/lib/supabase/server';
 import {
   ALL_PERMISSION_RESOURCES,
   ALL_PERMISSION_ROLES,
+  LEGACY_ENFORCED_RESOURCES,
+  MATRIX_VERSION,
+  MATRIX_VERSION_KEY,
+  applyLocks,
   getDefaultResourcePermissions,
+  type PermissionRole,
 } from '@/lib/permissions-config';
+import type { PermissionResource } from '@/lib/types/database';
+
+type Admin = ReturnType<typeof createAdminClient>;
+type Row = {
+  id: string;
+  role: PermissionRole;
+  resource: PermissionResource;
+  can_view: boolean;
+  can_create: boolean;
+  can_edit: boolean;
+  can_delete: boolean;
+};
+
+async function matrixIsCurrent(db: Admin, orgId: string): Promise<boolean> {
+  const { data } = await db
+    .from('org_settings')
+    .select('value')
+    .eq('organization_id', orgId)
+    .eq('key', MATRIX_VERSION_KEY)
+    .maybeSingle();
+  return Number((data as { value?: unknown } | null)?.value) >= MATRIX_VERSION;
+}
+
+/**
+ * What a stored row means today. Before a fleet saves on the current page
+ * (no matrix_version marker), only Reminders rows were ever enforced — every
+ * other area runs on today's defaults, so that's what the page shows. Locked
+ * cells always show their fixed value. (Mirrors lib/permissions.ts.)
+ */
+function effective<T extends Row>(row: T, current: boolean): T {
+  const base =
+    !current && !LEGACY_ENFORCED_RESOURCES.has(row.resource) ? getDefaultResourcePermissions(row.role, row.resource) : row;
+  return { ...row, ...applyLocks(row.role, row.resource, base) };
+}
+
+/**
+ * First save on the current page: rewrite every non-Reminders row of BOTH roles
+ * to what it means today, then mark the fleet's matrix current. Without this,
+ * saving the Staff tab would start enforcing the Driver tab's old rows (which
+ * may say drivers can't start shifts).
+ */
+async function makeMatrixCurrent(db: Admin, orgId: string): Promise<void> {
+  if (await matrixIsCurrent(db, orgId)) return;
+  const { data: rows, error } = await db.from('role_permissions').select('*').eq('organization_id', orgId);
+  if (error) throw error;
+  for (const row of (rows ?? []) as Row[]) {
+    if (LEGACY_ENFORCED_RESOURCES.has(row.resource)) continue;
+    const d = getDefaultResourcePermissions(row.role, row.resource);
+    const { error: upErr } = await db
+      .from('role_permissions')
+      .update({ ...d, updated_at: new Date().toISOString() })
+      .eq('id', row.id)
+      .eq('organization_id', orgId);
+    if (upErr) throw upErr;
+  }
+  const { error: markErr } = await db
+    .from('org_settings')
+    .upsert(
+      { organization_id: orgId, key: MATRIX_VERSION_KEY, value: MATRIX_VERSION, updated_at: new Date().toISOString() },
+      { onConflict: 'organization_id,key' },
+    );
+  if (markErr) throw markErr;
+}
 
 /**
  * Role permissions are PER-FLEET (scoped to organization_id). Every handler
@@ -89,10 +157,12 @@ export async function GET() {
         .order('resource');
 
       if (refreshError) throw refreshError;
-      return NextResponse.json(refreshed);
+      const current = await matrixIsCurrent(supabase, orgId);
+      return NextResponse.json(((refreshed ?? []) as Row[]).map((r) => effective(r, current)));
     }
 
-    return NextResponse.json(existing);
+    const current = await matrixIsCurrent(supabase, orgId);
+    return NextResponse.json(((existing ?? []) as Row[]).map((r) => effective(r, current)));
   } catch (error) {
     console.error('Error fetching permissions:', error);
     return NextResponse.json({ error: 'Failed to fetch permissions' }, { status: 500 });
@@ -114,15 +184,27 @@ export async function PUT(request: Request) {
     const supabase = createAdminClient();
 
     const body = await request.json();
-    const { id, can_view, can_create, can_edit, can_delete } = body;
+    const { id } = body;
+
+    await makeMatrixCurrent(supabase, orgId);
+    const { data: target } = await supabase
+      .from('role_permissions')
+      .select('role, resource')
+      .eq('id', id)
+      .eq('organization_id', orgId)
+      .maybeSingle();
+    if (!target) return NextResponse.json({ error: 'Permission not found' }, { status: 404 });
+    const values = applyLocks(target.role as PermissionRole, target.resource as PermissionResource, {
+      can_view: !!body.can_view,
+      can_create: !!body.can_create,
+      can_edit: !!body.can_edit,
+      can_delete: !!body.can_delete,
+    });
 
     const { data, error } = await supabase
       .from('role_permissions')
       .update({
-        can_view,
-        can_create,
-        can_edit,
-        can_delete,
+        ...values,
         updated_at: new Date().toISOString(),
       })
       .eq('id', id)
@@ -155,15 +237,26 @@ export async function POST(request: Request) {
 
     const body = await request.json();
     const { permissions } = body; // Array of permission updates
+    if (!Array.isArray(permissions)) return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
+
+    await makeMatrixCurrent(supabase, orgId);
+    // Role + area come from the stored row, never the request, so locks can't be dodged.
+    const { data: stored } = await supabase.from('role_permissions').select('id, role, resource').eq('organization_id', orgId);
+    const byId = new Map(((stored ?? []) as Pick<Row, 'id' | 'role' | 'resource'>[]).map((r) => [r.id, r]));
 
     for (const perm of permissions) {
+      const known = byId.get(perm?.id);
+      if (!known) continue;
+      const values = applyLocks(known.role, known.resource, {
+        can_view: !!perm.can_view,
+        can_create: !!perm.can_create,
+        can_edit: !!perm.can_edit,
+        can_delete: !!perm.can_delete,
+      });
       const { error } = await supabase
         .from('role_permissions')
         .update({
-          can_view: perm.can_view,
-          can_create: perm.can_create,
-          can_edit: perm.can_edit,
-          can_delete: perm.can_delete,
+          ...values,
           updated_at: new Date().toISOString(),
         })
         .eq('id', perm.id)

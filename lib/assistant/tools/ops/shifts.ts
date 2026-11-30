@@ -227,6 +227,7 @@ export const shiftsSummaryTool: AssistantTool = {
     },
   },
   roles: ['admin', 'staff'],
+  views: ['shifts'],
   async run(ctx, args) {
     const period = resolvePeriod(ctx, args.period, 'this_week');
     const groupBy = argEnum(args, 'group_by', ['driver', 'vehicle'] as const, 'driver');

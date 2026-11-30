@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { getSession, isAdminOrStaff } from '@/lib/auth/session';
 import { getFleetSettings } from '@/lib/settings/server';
 import { createAuditLogEntry, getAuditActor } from '@/lib/audit/log';
+import { permissionDenied, viewDenied } from '@/lib/permissions';
 
 /**
  * GET /api/services
@@ -14,6 +15,8 @@ export async function GET(request: Request) {
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+  const viewBlocked = await viewDenied(session, 'services');
+  if (viewBlocked) return viewBlocked;
 
   const supabase = await createClient();
 
@@ -61,6 +64,8 @@ export async function POST(request: Request) {
   if (!isAdminOrStaff(session)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
+  const denied = await permissionDenied(session, 'services', 'create');
+  if (denied) return denied;
 
   const supabase = await createClient();
   const actor = await getAuditActor(session.id);

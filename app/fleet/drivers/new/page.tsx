@@ -4,12 +4,15 @@ import FleetShell from '@/components/fleet/FleetShell';
 import FleetBackLink from '@/components/fleet/FleetBackLink';
 import DriverForm from '@/components/admin/DriverForm';
 import styles from '@/components/admin/AdminForms.module.css';
+import { requirePermission } from '@/lib/permissions';
 
 /**
  * Add New Driver Page
  */
 export default async function NewDriverPage() {
-  const user = await requireRole(['admin']);
+  // Admins, or staff whose fleet lets them add drivers (Admin → Permissions).
+  const user = await requireRole(['admin', 'staff']);
+  await requirePermission(user, 'drivers', 'create');
   const supabase = await createClient();
 
   // Fetch available users: driver-role MEMBERS OF THIS FLEET only. An admin can

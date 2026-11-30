@@ -69,6 +69,7 @@ export const rosterTool: AssistantTool = {
     },
   },
   roles: ['admin', 'staff'],
+  views: ['rosters'],
   module: 'rostering',
   async run(ctx, args) {
     const resolved = resolvePeriod(ctx, args.period, 'this_week');

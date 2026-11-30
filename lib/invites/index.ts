@@ -57,7 +57,15 @@ const DETAIL_FIELDS = [
   'notes',
 ] as const;
 
-export type DriverDetails = Partial<Record<(typeof DETAIL_FIELDS)[number], string>>;
+export type DriverDetails = Partial<Record<(typeof DETAIL_FIELDS)[number], string>> & {
+  /**
+   * Set by the server, never from a form (sanitizeDriverDetails drops it): the
+   * fleet's EXISTING driver record — e.g. one imported from Bolt, which has no
+   * login — that this person is linked to when they accept, instead of a second
+   * driver record being created for them.
+   */
+  link_driver_id?: string;
+};
 
 /** Keeps known fields with non-empty string values, trimmed and length-capped. */
 export function sanitizeDriverDetails(input: unknown): DriverDetails {

@@ -51,6 +51,7 @@ export const findTool: AssistantTool = {
     required: ['query'],
   },
   roles: ['admin', 'staff'],
+  views: ['drivers', 'vehicles'],
   async run(ctx, args) {
     const q = searchText(argString(args, 'query', 60));
     const kind = argEnum(args, 'kind', ['all', 'drivers', 'vehicles'] as const, 'all');

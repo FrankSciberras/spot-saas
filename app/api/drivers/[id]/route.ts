@@ -5,6 +5,8 @@ import { removeMemberFromOrg, type RemoveMemberResult } from '@/lib/members/remo
 import { hasArchivedDriverRecord } from '@/lib/members/archiveDriver';
 import { createAuditLogEntry, getAuditActor } from '@/lib/audit/log';
 import type { UpdateDriverInput } from '@/lib/types/database';
+import { permissionDenied } from '@/lib/permissions';
+import { isPlainDriver, NOT_PLAIN_DRIVER } from '@/lib/members/plain-driver';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -25,6 +27,8 @@ export async function GET(request: Request, { params }: RouteParams) {
     if (!isAdminOrStaff(session)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
+    const viewDenied = await permissionDenied(session, 'drivers', 'view');
+    if (viewDenied) return viewDenied;
 
     // Active-fleet scope (RLS alone merges a multi-fleet user's orgs).
     const { data: driver, error } = await supabase
@@ -85,15 +89,17 @@ export async function GET(request: Request, { params }: RouteParams) {
 export async function PUT(request: Request, { params }: RouteParams) {
   try {
     const { id } = await params;
-    const supabase = await createClient();
 
     const session = await getSession();
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (session.role !== 'admin') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
+    // Admins, or staff allowed to edit drivers (Admin → Permissions).
+    const denied = await permissionDenied(session, 'drivers', 'edit');
+    if (denied) return denied;
+    // RLS only lets admins update drivers, so staff who passed the check above
+    // write with the service role — every query below filters by the fleet.
+    const supabase = session.role === 'admin' ? await createClient() : createAdminClient();
 
     const body: UpdateDriverInput = await request.json();
 
@@ -206,9 +212,9 @@ export async function DELETE(request: Request, { params }: RouteParams) {
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (session.role !== 'admin') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
+    // Admins, or staff allowed to delete drivers (Admin → Permissions).
+    const denied = await permissionDenied(session, 'drivers', 'delete');
+    if (denied) return denied;
 
     const orgId = session.organization_id;
     const admin = createAdminClient();
@@ -242,6 +248,10 @@ export async function DELETE(request: Request, { params }: RouteParams) {
     // Prevent removing yourself.
     if (driver.user_id === session.id) {
       return NextResponse.json({ error: 'You cannot remove your own account' }, { status: 400 });
+    }
+    // Staff may only remove plain drivers — never an admin or someone with staff access.
+    if (session.role !== 'admin' && !(await isPlainDriver(admin, orgId, id))) {
+      return NextResponse.json({ error: NOT_PLAIN_DRIVER }, { status: 403 });
     }
 
     // An archived driver no longer has a membership here, so the usual member

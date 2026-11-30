@@ -4,12 +4,14 @@ import FleetShell from '@/components/fleet/FleetShell';
 import FleetBackLink from '@/components/fleet/FleetBackLink';
 import VehicleForm from '@/components/admin/VehicleForm';
 import styles from '@/components/admin/AdminForms.module.css';
+import { requirePermission } from '@/lib/permissions';
 
 /**
  * Add New Vehicle Page
  */
 export default async function NewVehiclePage() {
-  const user = await requireRole(['admin']);
+  const user = await requireRole(['admin', 'staff']);
+  await requirePermission(user, 'vehicles', 'create');
   const supabase = await createClient();
 
   // Fetch drivers for assignment

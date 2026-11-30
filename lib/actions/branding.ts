@@ -15,6 +15,7 @@ import { revalidatePath } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/server';
 import { requireRole } from '@/lib/auth/session';
 import { isValidHex } from '@/lib/branding';
+import { can } from '@/lib/permissions';
 
 const BRANDING_BUCKET = 'branding';
 const MAX_LOGO_BYTES = 2 * 1024 * 1024; // 2 MB
@@ -29,7 +30,9 @@ type Result = { error?: string; ok?: boolean; logoUrl?: string | null };
 
 /** Set (or clear, with null/'') the fleet's accent colour. */
 export async function updateBrandColorAction(color: string | null): Promise<Result> {
-  const user = await requireRole(['admin']);
+  // Admins, or staff allowed to edit Settings (Admin → Permissions).
+  const user = await requireRole(['admin', 'staff']);
+  if (!(await can(user, 'settings', 'edit'))) return { ok: false, error: 'Your role can’t change fleet settings.' };
 
   let value: string | null = null;
   if (color && color.trim()) {
@@ -57,7 +60,9 @@ export async function updateBrandColorAction(color: string | null): Promise<Resu
 
 /** Upload a new logo image and point the fleet at its public URL. */
 export async function uploadLogoAction(formData: FormData): Promise<Result> {
-  const user = await requireRole(['admin']);
+  // Admins, or staff allowed to edit Settings (Admin → Permissions).
+  const user = await requireRole(['admin', 'staff']);
+  if (!(await can(user, 'settings', 'edit'))) return { ok: false, error: 'Your role can’t change fleet settings.' };
 
   const file = formData.get('logo');
   if (!(file instanceof File) || file.size === 0) {
@@ -104,7 +109,9 @@ export async function uploadLogoAction(formData: FormData): Promise<Result> {
 
 /** Remove the custom logo and fall back to the default Rovora logo. */
 export async function removeLogoAction(): Promise<Result> {
-  const user = await requireRole(['admin']);
+  // Admins, or staff allowed to edit Settings (Admin → Permissions).
+  const user = await requireRole(['admin', 'staff']);
+  if (!(await can(user, 'settings', 'edit'))) return { ok: false, error: 'Your role can’t change fleet settings.' };
 
   const admin = createAdminClient();
   const { error } = await admin

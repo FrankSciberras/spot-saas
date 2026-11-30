@@ -3,6 +3,9 @@ import { getSession } from '@/lib/auth/session';
 import { archiveDriver, restoreDriver } from '@/lib/members/archiveDriver';
 import { checkCapacityToAdd } from '@/lib/billing/fleet-billing';
 import { createAuditLogEntry, getAuditActor } from '@/lib/audit/log';
+import { permissionDenied } from '@/lib/permissions';
+import { isPlainDriver, NOT_PLAIN_DRIVER } from '@/lib/members/plain-driver';
+import { createAdminClient } from '@/lib/supabase/server';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -16,7 +19,13 @@ export async function POST(_request: Request, { params }: RouteParams) {
   const { id } = await params;
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (session.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  // Admins, or staff allowed to delete (archive/restore) drivers (Admin → Permissions).
+  const denied = await permissionDenied(session, 'drivers', 'delete');
+  if (denied) return denied;
+  // Staff may only archive or restore plain drivers.
+  if (session.role !== 'admin' && !(await isPlainDriver(createAdminClient(), session.organization_id, id))) {
+    return NextResponse.json({ error: NOT_PLAIN_DRIVER }, { status: 403 });
+  }
 
   const result = await archiveDriver({
     driverId: id,
@@ -48,7 +57,13 @@ export async function DELETE(_request: Request, { params }: RouteParams) {
   const { id } = await params;
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (session.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  // Admins, or staff allowed to delete (archive/restore) drivers (Admin → Permissions).
+  const denied = await permissionDenied(session, 'drivers', 'delete');
+  if (denied) return denied;
+  // Staff may only archive or restore plain drivers.
+  if (session.role !== 'admin' && !(await isPlainDriver(createAdminClient(), session.organization_id, id))) {
+    return NextResponse.json({ error: NOT_PLAIN_DRIVER }, { status: 403 });
+  }
 
   const capacity = await checkCapacityToAdd(session.organization_id, 'drivers');
   if (!capacity.ok) {

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { createClient, createAdminClient } from '@/lib/supabase/server';
 import { getSession, isAdminOrStaff } from '@/lib/auth/session';
 import {
   attachReadState,
@@ -7,6 +7,7 @@ import {
   scopeToViewer,
   type NotificationRowLike,
 } from '@/lib/notifications/reads';
+import { permissionDenied } from '@/lib/permissions';
 
 /**
  * GET /api/notifications?limit=&unread=true
@@ -70,7 +71,6 @@ export async function GET(request: Request) {
  * Create a new notification (admin/staff of the active fleet)
  */
 export async function POST(request: Request) {
-  const supabase = await createClient();
   const session = await getSession();
 
   if (!session) {
@@ -80,6 +80,11 @@ export async function POST(request: Request) {
   if (!isAdminOrStaff(session)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
+  // Sending counts as Notify → Create (Admin → Permissions). RLS only lets admins
+  // insert notifications, so staff use the service role — scoped to the fleet below.
+  const denied = await permissionDenied(session, 'notifications', 'create');
+  if (denied) return denied;
+  const supabase = session.role === 'admin' ? await createClient() : createAdminClient();
 
   const body = await request.json();
   const { title, body: notificationBody, type, driver_id, action_url, broadcast } = body;

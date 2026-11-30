@@ -5,6 +5,8 @@ import { FleetThemeRoot } from '@/components/fleet/FleetThemeRoot';
 import { FleetSettingsProvider } from '@/components/fleet/FleetSettingsProvider';
 import { getSession } from '@/lib/auth/session';
 import { getFleetSettingsResolved, getUserPreferencesResolved } from '@/lib/settings/server';
+import { FleetPermissionsProvider } from '@/components/fleet/FleetPermissionsProvider';
+import { getDriverPermissionSnapshot } from '@/lib/permissions';
 import '../fleet/fleet-theme.css';
 
 export const dynamic = 'force-dynamic';
@@ -43,16 +45,18 @@ export default async function DriverLayout({
       </BrandingShell>
     );
   }
-  const [fleet, prefs] = await Promise.all([
+  const [fleet, prefs, permissions] = await Promise.all([
     getFleetSettingsResolved(session.organization_id),
     getUserPreferencesResolved(session.id),
+    // What this driver may do in the driver app (Admin → Permissions → Driver).
+    getDriverPermissionSnapshot(session),
   ]);
 
   return (
     <BrandingShell>
       <NativeBridge />
       <FleetSettingsProvider fleet={fleet} prefs={prefs}>
-        {content}
+        <FleetPermissionsProvider value={permissions}>{content}</FleetPermissionsProvider>
       </FleetSettingsProvider>
     </BrandingShell>
   );

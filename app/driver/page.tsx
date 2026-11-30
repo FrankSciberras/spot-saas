@@ -7,13 +7,43 @@ import DashboardClient from './DashboardClient';
 import { safeNumber } from '@/lib/utils/settlementCalculations';
 import { getLiveTrackingSettings } from '@/lib/tracking/live-tracking';
 import styles from './driver.module.css';
+import { canAsDriver } from '@/lib/permissions';
+import AccessDeniedNotice, { deniedArea } from '@/components/shared/AccessDeniedNotice';
 
 /**
  * Driver Dashboard - Fresh Minimal Design
  * What a driver wants to see: Next shift, Earnings graph, Key stats
  */
-export default async function DriverDashboardPage() {
+export default async function DriverDashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ denied?: string }>;
+}) {
   const user = await requireRole(['driver']);
+  // ?denied=<area> — a driver page sent them back (Admin → Permissions → Driver).
+  const denied = deniedArea((await searchParams).denied);
+  const [canSeeHome, canStartShift] = await Promise.all([
+    canAsDriver(user, 'dashboard', 'view'),
+    canAsDriver(user, 'shifts', 'create'),
+  ]);
+  if (!canSeeHome) {
+    return (
+      <FleetShell user={user} variant="driver" title="Home">
+        <div className={styles.page}>
+          {denied && <AccessDeniedNotice denied={denied} driver />}
+          <div className={styles.errorCard}>
+            <h2>Welcome</h2>
+            <p>Your fleet keeps this screen switched off. Use the menu to get to your shifts, roster and messages.</p>
+            {canStartShift && (
+              <a href="/driver/go-online" className="btn btn-primary" style={{ marginTop: 12 }}>
+                Start Shift
+              </a>
+            )}
+          </div>
+        </div>
+      </FleetShell>
+    );
+  }
   const supabase = await createClient();
 
   // Get driver profile — for the ACTIVE fleet. A driver who works for two fleets
@@ -135,6 +165,7 @@ export default async function DriverDashboardPage() {
 
   return (
     <FleetShell user={user} variant="driver" title="Dashboard">
+      {denied && <AccessDeniedNotice denied={denied} driver />}
       <Suspense fallback={null}>
         <InviteBanner userId={user.id} />
       </Suspense>
@@ -145,6 +176,7 @@ export default async function DriverDashboardPage() {
         totalShifts={safeNumber(totalShifts)}
         hasActiveShift={Boolean(activeShift)}
         liveTracking={liveTracking}
+        canStartShift={canStartShift}
       />
     </FleetShell>
   );

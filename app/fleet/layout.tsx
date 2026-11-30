@@ -10,6 +10,8 @@ import { FleetBillingProvider } from '@/components/shared/FleetBillingProvider';
 import { FleetModulesProvider } from '@/components/fleet/FleetModulesProvider';
 import { FleetSettingsProvider } from '@/components/fleet/FleetSettingsProvider';
 import { FleetThemeRoot } from '@/components/fleet/FleetThemeRoot';
+import { FleetPermissionsProvider } from '@/components/fleet/FleetPermissionsProvider';
+import { getPermissionSnapshot } from '@/lib/permissions';
 import './fleet-theme.css';
 
 export const dynamic = 'force-dynamic';
@@ -34,12 +36,15 @@ export default async function FleetLayout({
   //  - the fleet's settings and this person's preferences (lib/settings).
   // The last three are cached per request, so the per-page module guards and
   // pages asking again reuse these same reads.
-  const [billing, plans, enabledModules, fleetSettings, preferences] = await Promise.all([
+  const [billing, plans, enabledModules, fleetSettings, preferences, permissions] = await Promise.all([
     getFleetBilling(user.organization_id),
     getPlans(),
     getEnabledModuleKeys(user.organization_id),
     getFleetSettingsResolved(user.organization_id),
     getUserPreferencesResolved(user.id),
+    // What this person may do in each area (Admin → Permissions) — buttons and
+    // menu items follow it; every page and route checks again on the server.
+    getPermissionSnapshot(user),
   ]);
 
   // Locked = expired trial or platform suspension. Outgrowing a paid plan no
@@ -63,7 +68,9 @@ export default async function FleetLayout({
               requiredPlanName: getPlanDef(plans, billing.requiredPlan)?.name ?? billing.requiredPlan,
             }}
           >
-            <FleetThemeRoot>{children}</FleetThemeRoot>
+            <FleetPermissionsProvider value={permissions}>
+              <FleetThemeRoot>{children}</FleetThemeRoot>
+            </FleetPermissionsProvider>
           </FleetBillingProvider>
         </FleetSettingsProvider>
       </FleetModulesProvider>

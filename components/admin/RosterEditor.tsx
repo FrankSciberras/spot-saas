@@ -44,11 +44,15 @@ interface RosterEditorProps {
   drivers: Driver[];
   mode: 'create' | 'edit';
   isAdmin?: boolean;
+  /** Admin → Permissions: may add a new driver from here (admins always). */
+  canAddDriver?: boolean;
+  /** Admin → Permissions: may save / publish (create on new, edit on existing). False = view only. */
+  canSave?: boolean;
 }
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-export default function RosterEditor({ roster, vehicles, drivers, mode, isAdmin = false }: RosterEditorProps) {
+export default function RosterEditor({ roster, vehicles, drivers, mode, isAdmin = false, canAddDriver = isAdmin, canSave = true }: RosterEditorProps) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -285,7 +289,7 @@ export default function RosterEditor({ roster, vehicles, drivers, mode, isAdmin 
           </div>
         </div>
         <div className={styles.headerRight}>
-          {isAdmin && (
+          {canSave && canAddDriver && (
             <button
               type="button"
               onClick={() => setShowAddDriver(true)}
@@ -294,20 +298,26 @@ export default function RosterEditor({ roster, vehicles, drivers, mode, isAdmin 
               + Add driver
             </button>
           )}
-          <button
-            onClick={() => handleSave(false)}
-            className={styles.saveBtn}
-            disabled={loading}
-          >
-            {loading ? 'Saving...' : 'Save Draft'}
-          </button>
-          <button 
-            onClick={() => handleSave(true)} 
-            className={styles.publishBtn}
-            disabled={loading}
-          >
-            {loading ? 'Publishing...' : roster?.status === 'published' ? 'Republish & Notify' : 'Save & Publish'}
-          </button>
+          {canSave ? (
+            <>
+              <button
+                onClick={() => handleSave(false)}
+                className={styles.saveBtn}
+                disabled={loading}
+              >
+                {loading ? 'Saving...' : 'Save Draft'}
+              </button>
+              <button 
+                onClick={() => handleSave(true)} 
+                className={styles.publishBtn}
+                disabled={loading}
+              >
+                {loading ? 'Publishing...' : roster?.status === 'published' ? 'Republish & Notify' : 'Save & Publish'}
+              </button>
+            </>
+          ) : (
+            <span className={styles.breadcrumb}>View only — your fleet hasn’t given you editing for rosters</span>
+          )}
         </div>
       </div>
 
@@ -382,7 +392,7 @@ export default function RosterEditor({ roster, vehicles, drivers, mode, isAdmin 
             </svg>
             No active drivers found. Please add drivers first.
           </span>
-          {isAdmin && (
+          {canSave && canAddDriver && (
             <button type="button" className={styles.addDriverBtn} onClick={() => setShowAddDriver(true)}>
               + Add driver
             </button>

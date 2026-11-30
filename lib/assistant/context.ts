@@ -9,6 +9,7 @@ import { formatMoney, moneyFormatFrom, moneySymbol } from '@/lib/money';
 import type { SessionUser } from '@/lib/types/database';
 import { todayIn } from './period';
 import type { AssistantContext, AssistantPage, AssistantRole } from './types';
+import { getPermissionSnapshot } from '@/lib/permissions';
 
 /**
  * The fleet's time zone. Same source the shifts, notifications and tracking
@@ -73,5 +74,6 @@ export async function buildAssistantContext(
       safetyFair: Number(fleet['safety.fair_score']) || 70,
     },
     page,
+    perms: await getPermissionSnapshot(session),
   };
 }

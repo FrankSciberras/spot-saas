@@ -353,3 +353,16 @@
     display: none;
   }
 }
+
+/* A cell that isn't a switch (fixed for this role): "Always" or a dash, with the reason on hover. */
+.locked {
+  display: inline-block;
+  min-width: 44px;
+  font-size: 12px;
+  color: var(--text-4);
+  cursor: help;
+}
+.lockedOn {
+  color: var(--text-3);
+  font-weight: 500;
+}

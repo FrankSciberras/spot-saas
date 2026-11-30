@@ -8,6 +8,9 @@ import GettingStartedCard, { type OnboardingState } from './GettingStartedCard';
 import BoltSetupDialog from './BoltSetupDialog';
 import type { ImportPanelData } from '@/lib/bolt/import-panel';
 import { useEnabledModules } from './FleetModulesProvider';
+import { useCan } from './FleetPermissionsProvider';
+import type { PermissionResource } from '@/lib/types/database';
+import type { PermissionAction } from '@/lib/permissions-config';
 import { useFleetSetting } from './FleetSettingsProvider';
 import { EarningsLineChart, ProfitDonut, ExpenseBars, Sparkline, UtilRing, type EarningsDatum, type ExpenseDatum } from './FleetCharts';
 import { useMoney } from '@/components/fleet/FleetSettingsProvider';
@@ -90,14 +93,14 @@ export default function FleetDashboard({
       {isAdmin && financialSeries.length > 0 && (
         <div className="split-main-side" style={{ display: 'grid', gridTemplateColumns: '1fr 420px', gap: 16, marginBottom: 16 }}>
           <EarningsPanel data={financialSeries} totals={totals} />
-          <ExpiringDocsCard docs={expiringDocs} />
+          <ExpiringDocsCard docs={expiringDocs} isAdmin={isAdmin} />
         </div>
       )}
 
       <div className="grid-3" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 16, marginBottom: 16 }}>
         <FleetStatusCard stats={stats} />
         <RecentShiftsCard shifts={recentShifts} />
-        {(!isAdmin || financialSeries.length === 0) ? <ExpiringDocsCard docs={expiringDocs} /> : <QuickActionsCard isAdmin={isAdmin} />}
+        {(!isAdmin || financialSeries.length === 0) ? <ExpiringDocsCard docs={expiringDocs} isAdmin={isAdmin} /> : <QuickActionsCard isAdmin={isAdmin} />}
       </div>
 
       {isAdmin && financialSeries.length > 0 && (
@@ -381,7 +384,7 @@ function RecentShiftsCard({ shifts }: { shifts: RecentShift[] }) {
 }
 
 /* ───────────────────────── Expiring docs ───────────────────────── */
-function ExpiringDocsCard({ docs }: { docs: ExpiringDoc[] }) {
+function ExpiringDocsCard({ docs, isAdmin }: { docs: ExpiringDoc[]; isAdmin: boolean }) {
   // Settings → Documents.
   const warnDays = useFleetSetting('documents.expiry_warning_days');
   const urgentDays = Math.min(useFleetSetting('documents.urgent_days'), warnDays);
@@ -419,7 +422,7 @@ function ExpiringDocsCard({ docs }: { docs: ExpiringDoc[] }) {
                   <span className="mono" style={{ fontSize: 11, padding: '2px 7px', borderRadius: 4, background: s.soft, color: s.color }}>
                     {d.daysLeft < 0 ? `${Math.abs(d.daysLeft)}d overdue` : `${d.daysLeft}d`}
                   </span>
-                  <Link href={d.href} style={st.miniBtn} className="fleetHover">Renew</Link>
+                  <Link href={d.href} style={st.miniBtn} className="fleetHover">{isAdmin ? 'Renew' : 'View'}</Link>
                 </div>
               </div>
             );
@@ -452,15 +455,20 @@ function ExpenseBreakdownCard({ totals, data }: { totals: { income: number; expe
 /* ───────────────────────── Quick actions ───────────────────────── */
 function QuickActionsCard({ isAdmin = false }: { isAdmin?: boolean }) {
   const enabledModules = useEnabledModules();
-  const actions: { label: string; href: string; icon: string; module?: string; adminOnly?: boolean }[] = [
+  const can = useCan();
+  type QuickItem = { label: string; href: string; icon: string; module?: string; adminOnly?: boolean; perm?: [PermissionResource, PermissionAction] };
+  const all: QuickItem[] = [
     // First, because it is the one people reach for on the go: a €20 car wash
     // goes into the books now, not at the end of the week.
     { label: 'Add expense', href: '/fleet/earnings?add=expense', icon: 'euro', module: 'bookkeeping', adminOnly: true },
-    { label: 'Add driver', href: '/fleet/drivers/new', icon: 'driver' },
-    { label: 'Add vehicle', href: '/fleet/vehicles/new', icon: 'vehicle' },
-    { label: 'Manage rosters', href: '/fleet/rosters', icon: 'roster', module: 'rostering' },
-    { label: 'View shifts', href: '/fleet/shifts', icon: 'shift', module: 'rostering' },
-  ].filter((a) => (!a.module || enabledModules.has(a.module)) && (!a.adminOnly || isAdmin));
+    { label: 'Add driver', href: '/fleet/drivers/new', icon: 'driver', perm: ['drivers', 'create'] },
+    { label: 'Add vehicle', href: '/fleet/vehicles/new', icon: 'vehicle', perm: ['vehicles', 'create'] },
+    { label: 'Manage rosters', href: '/fleet/rosters', icon: 'roster', module: 'rostering', perm: ['rosters', 'view'] },
+    { label: 'View shifts', href: '/fleet/shifts', icon: 'shift', module: 'rostering', perm: ['shifts', 'view'] },
+  ];
+  const actions = all.filter(
+    (a) => (!a.module || enabledModules.has(a.module)) && (!a.adminOnly || isAdmin) && (!a.perm || can(a.perm[0], a.perm[1])),
+  );
   return (
     <Card>
       <CardHeader title="Quick actions" subtitle="Common tasks" />
