@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import FleetShell from '@/components/fleet/FleetShell';
 import FleetPageSkeleton from '@/components/fleet/FleetPageSkeleton';
 import ShiftsWorkspace, { type ShiftItem } from '@/components/fleet/shifts/ShiftsWorkspace';
+import { requirePermission } from '@/lib/permissions';
 
 const PALETTE = ['#2bbd7e', '#3ecf8e', '#a78bfa', '#f5b54a', '#f472b6', '#f06464', '#38bdf8', '#facc15'];
 
@@ -18,6 +19,7 @@ function initialsOf(name: string): string {
 export default async function ShiftsPage() {
   const user = await requireRole(['admin', 'staff']);
   await requireModule(user.organization_id, 'rostering');
+  await requirePermission(user, 'shifts', 'view');
   return (
     <FleetShell user={user} title="Driver Shifts">
       <Suspense fallback={<FleetPageSkeleton variant="board" stats={0} />}>

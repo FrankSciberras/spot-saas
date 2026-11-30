@@ -5,6 +5,7 @@ import FleetShell from '@/components/fleet/FleetShell';
 import VehicleProfile from '@/components/admin/VehicleProfile';
 import { getEnabledModuleKeys } from '@/lib/modules/server';
 import type { TabCost, TabDamage, TabPartUse, TabShift, VehicleTabKey } from '@/components/fleet/vehicles/VehicleTabPanels';
+import { can, requirePermission } from '@/lib/permissions';
 
 const TABS: VehicleTabKey[] = ['overview', 'shifts', 'service', 'damages', 'costs', 'documents', 'timeline'];
 
@@ -24,8 +25,14 @@ export default async function VehicleDetailPage({ params, searchParams }: PagePr
   const { tab } = await searchParams;
   const initialTab = (TABS as string[]).includes(tab ?? '') ? (tab as VehicleTabKey) : 'overview';
   const user = await requireRole(['admin', 'staff']);
+  await requirePermission(user, 'vehicles', 'view');
   const supabase = await createClient();
   const isAdmin = user.role === 'admin';
+  const [canEdit, canDelete, canAddService] = await Promise.all([
+    can(user, 'vehicles', 'edit'),
+    can(user, 'vehicles', 'delete'),
+    can(user, 'services', 'create'),
+  ]);
 
   const { data: vehicle, error } = await supabase
     .from('vehicles')
@@ -205,6 +212,9 @@ export default async function VehicleDetailPage({ params, searchParams }: PagePr
         nextServiceDue={latestServiceWithDue?.[0] || null}
         vehicleModels={vehicleModels || []}
         isAdmin={isAdmin}
+        canEdit={canEdit}
+        canDelete={canDelete}
+        canAddService={canAddService}
       />
     </FleetShell>
   );

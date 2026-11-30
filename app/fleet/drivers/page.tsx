@@ -7,6 +7,7 @@ import PendingInvites from '@/components/fleet/PendingInvites';
 import FleetShell from '@/components/fleet/FleetShell';
 import FleetPageSkeleton from '@/components/fleet/FleetPageSkeleton';
 import DriversWorkspace, { type DriverItem, type DocState } from '@/components/fleet/drivers/DriversWorkspace';
+import { can, requirePermission } from '@/lib/permissions';
 
 type FleetUser = Awaited<ReturnType<typeof requireRole>>;
 
@@ -41,6 +42,7 @@ function relativeTime(date: Date | null, now: Date): string {
 
 export default async function DriversPage() {
   const user = await requireRole(['admin', 'staff']);
+  await requirePermission(user, 'drivers', 'view');
   return (
     <FleetShell user={user} title="Drivers">
       <Suspense fallback={<FleetPageSkeleton variant="list" />}>
@@ -164,5 +166,11 @@ async function DriversContent({ user }: { user: FleetUser }) {
   // Admins also see invitations still waiting on people who already had an account.
   const invites = isAdmin ? await pendingInviteItems(createAdminClient(), orgId, ['driver']) : [];
 
-  return <DriversWorkspace drivers={drivers} canAdd={isAdmin} notice={<PendingInvites invites={invites} />} />;
+  return (
+    <DriversWorkspace
+      drivers={drivers}
+      canAdd={await can(user, 'drivers', 'create')}
+      notice={<PendingInvites invites={invites} />}
+    />
+  );
 }

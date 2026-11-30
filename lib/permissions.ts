@@ -170,6 +170,16 @@ export async function driverPermissionDenied(
   return NextResponse.json({ error: 'Your fleet hasn’t switched this on for drivers. Ask your fleet manager.' }, { status: 403 });
 }
 
+/**
+ * API read guard for data both the dashboard and the driver app read (vehicles,
+ * damages, rosters…): drivers by the Driver row, everyone else by the Staff row.
+ */
+export async function viewDenied(user: PermUser, resource: PermissionResource): Promise<NextResponse | null> {
+  return getEffectivePermissionRole(user) === 'driver'
+    ? driverPermissionDenied(user, resource, 'view')
+    : permissionDenied(user, resource, 'view');
+}
+
 /** The driver app's snapshot (FleetPermissionsProvider on /driver pages). */
 export async function getDriverPermissionSnapshot(user: PermUser): Promise<Record<PermissionResource, ResourcePermissions>> {
   const entries = await Promise.all(

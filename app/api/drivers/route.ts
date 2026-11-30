@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { getSession } from '@/lib/auth/session';
 import { checkCapacityToAdd } from '@/lib/billing/fleet-billing';
 import type { CreateDriverInput } from '@/lib/types/database';
+import { permissionDenied } from '@/lib/permissions';
 
 /**
  * GET /api/drivers - List all drivers in the active fleet
@@ -17,6 +18,8 @@ export async function GET() {
     if (!['admin', 'staff'].includes(session.role) && !session.also_staff) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
+    const viewDenied = await permissionDenied(session, 'drivers', 'view');
+    if (viewDenied) return viewDenied;
 
     const supabase = await createClient();
 
@@ -55,10 +58,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    // Only an admin of the active fleet can create drivers.
-    if (session.role !== 'admin') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
+    // Admins, or staff whose fleet lets them add drivers (Admin → Permissions).
+    // RLS lets staff insert drivers in their fleet.
+    const denied = await permissionDenied(session, 'drivers', 'create');
+    if (denied) return denied;
 
     const orgId = session.organization_id;
     if (!orgId) {

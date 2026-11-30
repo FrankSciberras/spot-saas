@@ -59,13 +59,16 @@ interface DriverInlineEditProps {
     end_time: string | null;
     starting_mileage: number;
   }>;
+  /** Passwords stay with admins, even when staff may edit drivers (Admin → Permissions). */
+  isAdmin?: boolean;
 }
 
 export default function DriverInlineEdit({ 
   driver: initialDriver, 
   vehicles, 
   documents: initialDocuments,
-  recentShifts 
+  recentShifts,
+  isAdmin = false,
 }: DriverInlineEditProps) {
   // "Expiring soon" uses the fleet's warning window (Settings → Documents).
   const warnDays = useFleetSetting('documents.expiry_warning_days');
@@ -651,8 +654,8 @@ export default function DriverInlineEdit({
         />
       </div>
 
-      {/* Account Security - Password Reset */}
-      {driver.user_id && (
+      {/* Account Security - Password Reset (admins only) */}
+      {isAdmin && driver.user_id && (
         <div className={styles.detailCard}>
           <h3>Account Security</h3>
           <div className={styles.detailGrid}>

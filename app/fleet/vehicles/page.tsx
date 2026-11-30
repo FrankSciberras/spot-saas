@@ -5,6 +5,7 @@ import FleetShell from '@/components/fleet/FleetShell';
 import FleetPageSkeleton from '@/components/fleet/FleetPageSkeleton';
 import VehiclesWorkspace, { type VehicleItem, type VehStatus } from '@/components/fleet/vehicles/VehiclesWorkspace';
 import { latestServiceByVehicle } from '@/lib/maintenance/serviceDue';
+import { can, requirePermission } from '@/lib/permissions';
 
 type FleetUser = Awaited<ReturnType<typeof requireRole>>;
 
@@ -18,6 +19,7 @@ function mapStatus(status: string): VehStatus {
 
 export default async function VehiclesPage() {
   const user = await requireRole(['admin', 'staff']);
+  await requirePermission(user, 'vehicles', 'view');
   return (
     <FleetShell user={user} title="Vehicles">
       <Suspense fallback={<FleetPageSkeleton variant="grid" />}>
@@ -131,5 +133,5 @@ async function VehiclesContent({ user }: { user: FleetUser }) {
     };
   });
 
-  return <VehiclesWorkspace vehicles={vehicles} canAdd={isAdmin} />;
+  return <VehiclesWorkspace vehicles={vehicles} canAdd={await can(user, 'vehicles', 'create')} />;
 }

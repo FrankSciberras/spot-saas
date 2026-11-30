@@ -3,6 +3,8 @@ import { createClient } from '@/lib/supabase/server';
 import { getSession } from '@/lib/auth/session';
 import { syncExtraVehicleBillingSafe } from '@/lib/billing/vehicle-billing';
 import type { UpdateVehicleInput } from '@/lib/types/database';
+import { permissionDenied, viewDenied } from '@/lib/permissions';
+import { createAdminClient } from '@/lib/supabase/server';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -20,6 +22,8 @@ export async function GET(request: Request, { params }: RouteParams) {
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const viewBlocked = await viewDenied(session, 'vehicles');
+    if (viewBlocked) return viewBlocked;
 
     // Active-fleet scope (RLS alone merges a multi-fleet user's orgs).
     const { data: vehicle, error } = await supabase
@@ -79,15 +83,16 @@ export async function GET(request: Request, { params }: RouteParams) {
 export async function PUT(request: Request, { params }: RouteParams) {
   try {
     const { id } = await params;
-    const supabase = await createClient();
 
     const session = await getSession();
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (session.role !== 'admin') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
+    // Admins, or staff allowed to edit vehicles (Admin → Permissions). Staff
+    // write with the service role (RLS is uneven for car assignments) — every query here filters by the fleet.
+    const denied = await permissionDenied(session, 'vehicles', 'edit');
+    if (denied) return denied;
+    const supabase = session.role === 'admin' ? await createClient() : createAdminClient();
 
     const body: UpdateVehicleInput = await request.json();
 
@@ -186,15 +191,16 @@ export async function PUT(request: Request, { params }: RouteParams) {
 export async function DELETE(request: Request, { params }: RouteParams) {
   try {
     const { id } = await params;
-    const supabase = await createClient();
 
     const session = await getSession();
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (session.role !== 'admin') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
+    // Admins, or staff allowed to delete vehicles (Admin → Permissions). Staff
+    // write with the service role (RLS only lets admins delete) — every query here filters by the fleet.
+    const denied = await permissionDenied(session, 'vehicles', 'delete');
+    if (denied) return denied;
+    const supabase = session.role === 'admin' ? await createClient() : createAdminClient();
 
     // Active-fleet scope (RLS alone merges a multi-fleet user's orgs).
     const { error, count } = await supabase

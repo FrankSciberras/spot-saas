@@ -88,6 +88,12 @@ interface VehicleProfileProps {
   /** Published car-model diagram presets (id + name) for the "Car diagram" picker. */
   vehicleModels: { id: string; name: string }[];
   isAdmin: boolean;
+  /** Admin → Permissions (admins always): change the vehicle's details. */
+  canEdit?: boolean;
+  /** Admin → Permissions (admins always): delete the vehicle. */
+  canDelete?: boolean;
+  /** Admin → Permissions (admins always): log a service for it. */
+  canAddService?: boolean;
 }
 
 /* ─── SVG Icons ─── */
@@ -300,6 +306,7 @@ export default function VehicleProfile({
   vehicle: initialVehicle, documents: initialDocuments,
   assignedDrivers, shifts, serviceHistory, damages, parts, partsOn, costs,
   nextServiceDue, vehicleModels, isAdmin, initialTab = 'overview',
+  canEdit = isAdmin, canDelete = isAdmin, canAddService = true,
 }: VehicleProfileProps) {
   const router = useRouter();
   // "Due soon" distance (Settings → Maintenance); red at a quarter of it.
@@ -508,7 +515,7 @@ export default function VehicleProfile({
             <Link href={`/fleet/vehicles/${vehicle.id}/damages`} className={styles.heroBtn}>
               <FleetIcon name="damage" size={14} /> Damages
             </Link>
-            {isAdmin && (
+            {canDelete && (
               <DeleteRecordButton
                 endpoint={`/api/vehicles/${vehicle.id}`}
                 redirectTo="/fleet/vehicles"
@@ -549,12 +556,12 @@ export default function VehicleProfile({
         </div>
         <div className={styles.sectionBody}>
           <div className={styles.fieldGrid}>
-            <EditableField label="Registration Number" value={vehicle.registration_number} fieldName="registration_number" onSave={handleSave} readOnly={!isAdmin} />
-            <EditableField label="Make" value={vehicle.make} fieldName="make" onSave={handleSave} readOnly={!isAdmin} />
-            <EditableField label="Model" value={vehicle.model} fieldName="model" onSave={handleSave} readOnly={!isAdmin} />
-            <EditableField label="Year" value={vehicle.year?.toString()} fieldName="year" type="number" plain onSave={handleSave} readOnly={!isAdmin} />
-            <EditableField label="Color" value={vehicle.color} fieldName="color" onSave={handleSave} readOnly={!isAdmin} />
-            <EditableField label="Mileage" value={vehicle.mileage?.toString()} fieldName="mileage" type="number" onSave={handleSave} suffix=" km" readOnly={!isAdmin} />
+            <EditableField label="Registration Number" value={vehicle.registration_number} fieldName="registration_number" onSave={handleSave} readOnly={!canEdit} />
+            <EditableField label="Make" value={vehicle.make} fieldName="make" onSave={handleSave} readOnly={!canEdit} />
+            <EditableField label="Model" value={vehicle.model} fieldName="model" onSave={handleSave} readOnly={!canEdit} />
+            <EditableField label="Year" value={vehicle.year?.toString()} fieldName="year" type="number" plain onSave={handleSave} readOnly={!canEdit} />
+            <EditableField label="Color" value={vehicle.color} fieldName="color" onSave={handleSave} readOnly={!canEdit} />
+            <EditableField label="Mileage" value={vehicle.mileage?.toString()} fieldName="mileage" type="number" onSave={handleSave} suffix=" km" readOnly={!canEdit} />
             <EditableField
               label="Car diagram"
               value={vehicle.vehicle_model_id}
@@ -563,7 +570,7 @@ export default function VehicleProfile({
               options={diagramOptions}
               onSave={handleSave}
               placeholder="— No diagram —"
-              readOnly={!isAdmin}
+              readOnly={!canEdit}
             />
             <EditableField
               label="Status"
@@ -576,7 +583,7 @@ export default function VehicleProfile({
                 { value: 'out_of_service', label: 'Out of Service' },
               ]}
               onSave={handleSave}
-              readOnly={!isAdmin}
+              readOnly={!canEdit}
               className={styles.fieldFull}
             />
           </div>
@@ -631,7 +638,7 @@ export default function VehicleProfile({
             onSave={handleSave}
             placeholder="Click to add notes..."
             className={styles.fieldFull}
-            readOnly={!isAdmin}
+            readOnly={!canEdit}
           />
         </div>
       </div>
@@ -667,11 +674,13 @@ export default function VehicleProfile({
         <div className={styles.sectionHeader}>
           <div className={`${styles.sectionIcon} ${styles.sectionIconOrange}`}><FleetIcon name="wrench" size={16} /></div>
           <h3 className={styles.sectionTitle}>Service &amp; Maintenance</h3>
-          <div className={styles.sectionHeaderActions}>
-            <Link href={`/fleet/services/new?vehicle=${vehicle.id}`} className="btn btn-primary" style={{ fontSize: 12, padding: '6px 14px' }}>
-              + Add Service
-            </Link>
-          </div>
+          {canAddService && (
+            <div className={styles.sectionHeaderActions}>
+              <Link href={`/fleet/services/new?vehicle=${vehicle.id}`} className="btn btn-primary" style={{ fontSize: 12, padding: '6px 14px' }}>
+                + Add Service
+              </Link>
+            </div>
+          )}
         </div>
         <div className={styles.sectionBody}>
           {/* Service Due Alert */}
@@ -738,8 +747,8 @@ export default function VehicleProfile({
         <div className={styles.sectionBody}>
           {/* Expiry dates inline */}
           <div className={styles.fieldGrid} style={{ marginBottom: 20 }}>
-            <EditableField label="Insurance Expiry" value={vehicle.insurance_expiry_date} fieldName="insurance_expiry_date" type="date" onSave={handleSave} expiryDate={vehicle.insurance_expiry_date} readOnly={!isAdmin} />
-            <EditableField label="Road License Expiry" value={vehicle.road_license_expiry_date} fieldName="road_license_expiry_date" type="date" onSave={handleSave} expiryDate={vehicle.road_license_expiry_date} readOnly={!isAdmin} />
+            <EditableField label="Insurance Expiry" value={vehicle.insurance_expiry_date} fieldName="insurance_expiry_date" type="date" onSave={handleSave} expiryDate={vehicle.insurance_expiry_date} readOnly={!canEdit} />
+            <EditableField label="Road License Expiry" value={vehicle.road_license_expiry_date} fieldName="road_license_expiry_date" type="date" onSave={handleSave} expiryDate={vehicle.road_license_expiry_date} readOnly={!canEdit} />
           </div>
           {/* Document upload cards */}
           <div className={styles.docGrid}>

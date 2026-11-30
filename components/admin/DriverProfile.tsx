@@ -65,6 +65,10 @@ interface DriverProfileProps {
   documents: FileRecord[];
   recentShifts: ShiftRecord[];
   isAdmin: boolean;
+  /** Admin → Permissions: may change details and car assignments (admins always). */
+  canEdit?: boolean;
+  /** Admin → Permissions: may archive, restore and remove (admins always). */
+  canDelete?: boolean;
   alsoStaff?: boolean;
   /** For a driver with no login yet: an email we already know for them (e.g. from Bolt), to prefill the invite. */
   suggestedEmail?: string | null;
@@ -295,7 +299,7 @@ function StatCard({ icon, label, value, sub, accent }: {
 /* ═══════════════════════════════════════════════════════════════════════════
    Main Component
    ═══════════════════════════════════════════════════════════════════════════ */
-export default function DriverProfile({ driver: initialDriver, vehicles, documents: initialDocuments, recentShifts, isAdmin, alsoStaff: initialAlsoStaff, suggestedEmail }: DriverProfileProps) {
+export default function DriverProfile({ driver: initialDriver, vehicles, documents: initialDocuments, recentShifts, isAdmin, canEdit = isAdmin, canDelete = isAdmin, alsoStaff: initialAlsoStaff, suggestedEmail }: DriverProfileProps) {
   const router = useRouter();
   const warnDays = useFleetSetting('documents.expiry_warning_days');
   const [driver, setDriver] = useState(initialDriver);
@@ -571,7 +575,7 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
         <div className="alert alert-info" style={{ marginBottom: 16 }}>
           Archived on {new Date(initialDriver.archived_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.
           {' '}This driver can&apos;t sign in any more. Their shifts, earnings and stats stay in your reports.
-          {isAdmin ? ' Restore them at the bottom of this page.' : ''}
+          {canDelete ? ' Restore them at the bottom of this page.' : ''}
         </div>
       )}
 
@@ -591,17 +595,17 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
         </div>
         <div className={styles.sectionBody}>
           <div className={styles.fieldGrid}>
-            <EditableField label="Full Name" value={driver.full_name} fieldName="full_name" onSave={handleSave} />
+            <EditableField label="Full Name" value={driver.full_name} fieldName="full_name" onSave={handleSave} readOnly={!canEdit} />
             <EditableField label="Email" value={driver.users?.email} fieldName="email" onSave={async () => false} readOnly placeholder="Linked to account" />
-            <EditableField label="Phone" value={driver.phone} fieldName="phone" type="tel" onSave={handleSave} />
-            <EditableField label="Address" value={driver.address} fieldName="address" onSave={handleSave} />
+            <EditableField label="Phone" value={driver.phone} fieldName="phone" type="tel" onSave={handleSave} readOnly={!canEdit} />
+            <EditableField label="Address" value={driver.address} fieldName="address" onSave={handleSave} readOnly={!canEdit} />
             <EditableField
               label="Status"
               value={driver.status}
               fieldName="status"
               type="select"
               options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }]}
-              onSave={handleSave}
+              onSave={handleSave} readOnly={!canEdit}
             />
             <EditableField
               label="Employment Type"
@@ -614,7 +618,7 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
                 { value: 'part_time', label: 'Part Time' },
                 { value: 'terminated', label: 'Terminated' },
               ]}
-              onSave={handleSave}
+              onSave={handleSave} readOnly={!canEdit}
             />
           </div>
         </div>
@@ -628,12 +632,12 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
         </div>
         <div className={styles.sectionBody}>
           <div className={styles.fieldGrid}>
-            <EditableField label="ID Card Number" value={driver.id_card_number} fieldName="id_card_number" onSave={handleSave} />
-            <EditableField label="ID Card Expiry" value={driver.id_card_expiry_date} fieldName="id_card_expiry_date" type="date" onSave={handleSave} expiryDate={driver.id_card_expiry_date} />
-            <EditableField label="Driving License Number" value={driver.driving_license_number} fieldName="driving_license_number" onSave={handleSave} />
-            <EditableField label="License Expiry" value={driver.driving_license_expiry_date} fieldName="driving_license_expiry_date" type="date" onSave={handleSave} expiryDate={driver.driving_license_expiry_date} />
-            <EditableField label="Police Conduct Expiry" value={driver.police_conduct_expiry_date} fieldName="police_conduct_expiry_date" type="date" onSave={handleSave} expiryDate={driver.police_conduct_expiry_date} />
-            <EditableField label="TAG License Expiry" value={driver.tag_license_expiry_date} fieldName="tag_license_expiry_date" type="date" onSave={handleSave} expiryDate={driver.tag_license_expiry_date} />
+            <EditableField label="ID Card Number" value={driver.id_card_number} fieldName="id_card_number" onSave={handleSave} readOnly={!canEdit} />
+            <EditableField label="ID Card Expiry" value={driver.id_card_expiry_date} fieldName="id_card_expiry_date" type="date" onSave={handleSave} readOnly={!canEdit} expiryDate={driver.id_card_expiry_date} />
+            <EditableField label="Driving License Number" value={driver.driving_license_number} fieldName="driving_license_number" onSave={handleSave} readOnly={!canEdit} />
+            <EditableField label="License Expiry" value={driver.driving_license_expiry_date} fieldName="driving_license_expiry_date" type="date" onSave={handleSave} readOnly={!canEdit} expiryDate={driver.driving_license_expiry_date} />
+            <EditableField label="Police Conduct Expiry" value={driver.police_conduct_expiry_date} fieldName="police_conduct_expiry_date" type="date" onSave={handleSave} readOnly={!canEdit} expiryDate={driver.police_conduct_expiry_date} />
+            <EditableField label="TAG License Expiry" value={driver.tag_license_expiry_date} fieldName="tag_license_expiry_date" type="date" onSave={handleSave} readOnly={!canEdit} expiryDate={driver.tag_license_expiry_date} />
           </div>
         </div>
       </div>
@@ -734,7 +738,7 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
                       {vehicleLabelById.get(vid) || vid}
                     </Link>
                   </div>
-                  {isAdmin && (
+                  {canEdit && (
                     <button type="button" className={styles.vehicleRemoveBtn} onClick={() => removeVehicle(vid)} title="Remove">✕</button>
                   )}
                 </div>
@@ -743,7 +747,7 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
           ) : (
             <p className={styles.emptyState}>No vehicles assigned</p>
           )}
-          {isAdmin && (
+          {canEdit && (
             <>
               <div className={styles.vehicleAddRow}>
                 <select value={vehicleToAddId} onChange={e => setVehicleToAddId(e.target.value)} className={styles.vehicleSelect}>
@@ -812,7 +816,7 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
             value={driver.notes}
             fieldName="notes"
             type="textarea"
-            onSave={handleSave}
+            onSave={handleSave} readOnly={!canEdit}
             placeholder="Click to add notes..."
             className={styles.fieldFull}
           />
@@ -935,7 +939,7 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
       )}
 
       {/* ── Archive / restore ── */}
-      {isAdmin && (
+      {canDelete && (
         <div className={styles.section}>
           <div className={styles.sectionHeader}>
             <div className={`${styles.sectionIcon} ${styles.sectionIconGray}`}><FleetIcon name="archive" size={16} /></div>
@@ -958,7 +962,7 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
       )}
 
       {/* ── Remove Driver ── */}
-      {isAdmin && (
+      {canDelete && (
         <div className={styles.section}>
           <div className={styles.sectionHeader}>
             <div className={`${styles.sectionIcon} ${styles.sectionIconRed}`}><FleetIcon name="trash" size={16} /></div>

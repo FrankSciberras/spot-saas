@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/server';
 import { getSession, isAdminOrStaff } from '@/lib/auth/session';
 import { createAuditLogEntry, getAuditActor } from '@/lib/audit/log';
+import { permissionDenied } from '@/lib/permissions';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -26,6 +27,8 @@ export async function PUT(request: Request, { params }: RouteParams) {
     if (!isAdminOrStaff(session)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
+    const denied = await permissionDenied(session, 'shifts', 'edit');
+    if (denied) return denied;
     const orgId = session.organization_id;
     const admin = createAdminClient();
 

@@ -3,6 +3,7 @@ import { requireRole } from '@/lib/auth/session';
 import { createAdminClient, createClient } from '@/lib/supabase/server';
 import FleetShell from '@/components/fleet/FleetShell';
 import DriverProfile from '@/components/admin/DriverProfile';
+import { can, requirePermission } from '@/lib/permissions';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -14,8 +15,10 @@ interface PageProps {
 export default async function DriverDetailPage({ params }: PageProps) {
   const { id } = await params;
   const user = await requireRole(['admin', 'staff']);
+  await requirePermission(user, 'drivers', 'view');
   const supabase = await createClient();
   const isAdmin = user.role === 'admin';
+  const [canEdit, canDelete] = await Promise.all([can(user, 'drivers', 'edit'), can(user, 'drivers', 'delete')]);
 
   const { data: driver, error } = await supabase
     .from('drivers')
@@ -78,6 +81,8 @@ export default async function DriverDetailPage({ params }: PageProps) {
         documents={documents || []}
         recentShifts={recentShifts || []}
         isAdmin={isAdmin}
+        canEdit={canEdit}
+        canDelete={canDelete}
         alsoStaff={alsoStaff}
         suggestedEmail={suggestedEmail}
       />

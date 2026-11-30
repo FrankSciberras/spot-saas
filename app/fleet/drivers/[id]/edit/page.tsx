@@ -7,6 +7,7 @@ import FleetBackLink from '@/components/fleet/FleetBackLink';
 import DriverInlineEdit from '@/components/admin/DriverInlineEdit';
 import DeleteDriverButton from '@/components/admin/DeleteDriverButton';
 import styles from '@/components/admin/AdminForms.module.css';
+import { requirePermission } from '@/lib/permissions';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -17,7 +18,8 @@ interface PageProps {
  */
 export default async function EditDriverPage({ params }: PageProps) {
   const { id } = await params;
-  const user = await requireRole(['admin']);
+  const user = await requireRole(['admin', 'staff']);
+  await requirePermission(user, 'drivers', 'edit');
   const supabase = await createClient();
 
   // Fetch the driver with relations
@@ -86,6 +88,7 @@ export default async function EditDriverPage({ params }: PageProps) {
         vehicles={vehicles || []} 
         documents={documents || []}
         recentShifts={recentShifts || []}
+        isAdmin={user.role === 'admin'}
       />
     </FleetShell>
   );

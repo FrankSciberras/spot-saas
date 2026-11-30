@@ -7,6 +7,7 @@ import { sendEmail, renderBrandedEmail, appName } from '@/lib/email';
 import { appUrl } from '@/lib/urls';
 import { createPendingInvite, sanitizeDriverDetails } from '@/lib/invites';
 import type { UserRole } from '@/lib/types/database';
+import { can } from '@/lib/permissions';
 
 /**
  * POST /api/members/invite
@@ -29,13 +30,21 @@ import type { UserRole } from '@/lib/types/database';
  * driver/staff record. Tenant isolation is preserved: a membership can only ever
  * be created in the admin's own active org.
  */
+/** True unless the request asks for staff or admin (the invite defaults to driver). */
+function isDriverInvite(body: { role?: unknown }): boolean {
+  return body?.role !== 'staff' && body?.role !== 'admin';
+}
+
 export async function POST(request: Request) {
   try {
     const session = await getSession();
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (session.role !== 'admin') {
+    // Staff whose fleet lets them add drivers (Admin → Permissions) may invite
+    // drivers; inviting staff or admins stays with admins.
+    const invitingDriver = isDriverInvite(await request.clone().json().catch(() => ({})));
+    if (session.role !== 'admin' && !(invitingDriver && (await can(session, 'drivers', 'create')))) {
       return NextResponse.json({ error: 'Only fleet admins can invite members' }, { status: 403 });
     }
 
