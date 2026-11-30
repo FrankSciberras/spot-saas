@@ -22,6 +22,7 @@ import NotificationSettings from './NotificationSettings';
 import PreferencesSettings from './PreferencesSettings';
 import { LinkCard, SettingsSection, type Notify } from './SettingsParts';
 import styles from './settings.module.css';
+import { useCan } from '@/components/fleet/FleetPermissionsProvider';
 
 // =============================================================================
 // SETTINGS — one tab per part of Rovora. The active tab lives in ?tab= so other
@@ -87,6 +88,7 @@ function SettingsLoading({ user }: { user: SessionUser | null }) {
 function SettingsContent() {
   const searchParams = useSearchParams();
   const enabledModules = useEnabledModules();
+  const can = useCan();
   const [user, setUser] = useState<SessionUser | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const messageTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -119,11 +121,16 @@ function SettingsContent() {
   if (!user) return <SettingsLoading user={user} />;
 
   const isAdmin = user.role === 'admin';
+  // Fleet-wide tabs: admins, or staff allowed to view Settings (Admin →
+  // Permissions). Saving needs Settings → Edit, checked again on the server.
+  // Settlements (money) stays with admins.
+  const fleetView = isAdmin || can('settings', 'view');
+  const fleetEdit = isAdmin || can('settings', 'edit');
   const hasCatalog = (key: TabKey) =>
-    settingsForTab(key).some(({ def }) => !def.ownPanel && (def.scope === 'user' || isAdmin) && (!def.module || enabledModules.has(def.module)));
+    settingsForTab(key).some(({ def }) => !def.ownPanel && (def.scope === 'user' || fleetView) && (!def.module || enabledModules.has(def.module)));
   const tabs = SETTINGS_TABS.filter(
     (t) =>
-      (isAdmin || ('everyone' in t && t.everyone)) &&
+      (('everyone' in t && t.everyone) || (fleetView && (isAdmin || t.key !== 'settlements'))) &&
       (!('module' in t) || enabledModules.has(t.module)) &&
       (PANELS[t.key] || hasCatalog(t.key))
   );
@@ -135,7 +142,7 @@ function SettingsContent() {
   const fromName = from ? fleetPageName(from) : null;
   const panel = PANELS[active];
   const Panel = panel?.Panel;
-  const catalog = <CatalogSettings tab={active} isAdmin={isAdmin} notify={notify} skipSections={panel?.ownSections} />;
+  const catalog = <CatalogSettings tab={active} isAdmin={fleetView} notify={notify} skipSections={panel?.ownSections} />;
 
   return (
     <FleetShell user={user} title="Settings">
@@ -175,9 +182,15 @@ function SettingsContent() {
           </div>
         )}
 
+        {!fleetEdit && fleetView && active !== 'preferences' && (
+          <div className={`${styles.message} ${styles.success}`} role="note">
+            View only — your fleet admin hasn’t given your role editing for fleet settings.
+          </div>
+        )}
+
         <div className={styles.panel} key={active}>
           {panel?.catalogFirst && catalog}
-          {Panel && <Panel notify={notify} isAdmin={isAdmin} />}
+          {Panel && <Panel notify={notify} isAdmin={fleetView} />}
           {!panel?.catalogFirst && catalog}
         </div>
       </div>

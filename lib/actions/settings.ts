@@ -16,6 +16,7 @@ import { createAdminClient } from '@/lib/supabase/server';
 import { SETTINGS, isSettingKey } from '@/lib/settings/catalog';
 import { coerceSettingValue, settingValueError, type SettingScope, type StoredValue } from '@/lib/settings/types';
 import { getFleetSettingsResolved, getUserPreferencesResolved } from '@/lib/settings/server';
+import { can } from '@/lib/permissions';
 
 type Patch = Record<string, unknown>;
 export type SaveSettingsResult = { error?: string; values?: Record<string, StoredValue>; overridden?: string[] };
@@ -44,11 +45,15 @@ function plan(scope: SettingScope, patch: Patch): { error: string } | { upserts:
   return { upserts, clears };
 }
 
-/** Admin-only: change settings for the caller's active fleet. */
+/**
+ * Change settings for the caller's active fleet: admins, or staff allowed to
+ * edit Settings (Admin → Permissions). (Settlement rules have their own
+ * admin-only pages; none of them go through here.)
+ */
 export async function saveFleetSettingsAction(patch: Patch): Promise<SaveSettingsResult> {
   const session = await getSession();
   if (!session) return { error: 'Please sign in again.' };
-  if (session.role !== 'admin') return { error: 'Only fleet admins can change fleet settings.' };
+  if (!(await can(session, 'settings', 'edit'))) return { error: 'Your role can’t change fleet settings. Ask a fleet admin.' };
 
   const p = plan('fleet', patch);
   if ('error' in p) return { error: p.error };

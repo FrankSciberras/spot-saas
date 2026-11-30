@@ -12,6 +12,8 @@ import FleetDashboard, {
 import FleetDashboardSkeleton from '@/components/fleet/FleetDashboardSkeleton';
 import { loadBoltConnection } from '@/lib/bolt/sync';
 import { loadImportPanel, type ImportPanelData } from '@/lib/bolt/import-panel';
+import { can } from '@/lib/permissions';
+import AccessDeniedNotice, { deniedArea } from '@/components/shared/AccessDeniedNotice';
 
 type FleetUser = Awaited<ReturnType<typeof requireRole>>;
 
@@ -25,16 +27,36 @@ type FleetUser = Awaited<ReturnType<typeof requireRole>>;
 export default async function FleetDashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ setup?: string }>;
+  searchParams: Promise<{ setup?: string; denied?: string }>;
 }) {
   const user = await requireRole(['admin', 'staff']);
   const isAdmin = user.role === 'admin';
+  const sp = await searchParams;
   // ?setup=bolt — a fleet that just signed up and said it works with Bolt
   // (see /thank-you/welcome): open the Bolt import pop-up over the dashboard.
-  const openBoltSetup = (await searchParams).setup === 'bolt';
+  const openBoltSetup = sp.setup === 'bolt';
+  // ?denied=<area> — a page sent this person back (Admin → Permissions).
+  const denied = deniedArea(sp.denied);
+
+  // Staff whose fleet hid the dashboard: no stats, just where to go. (Not a
+  // redirect — this is everyone's home page, so that would loop.)
+  if (!(await can(user, 'dashboard', 'view'))) {
+    return (
+      <FleetShell user={user} title="Home">
+        {denied && <AccessDeniedNotice area={denied} />}
+        <div className="card" style={{ padding: 24, maxWidth: 560 }}>
+          <h1 style={{ margin: '0 0 8px', fontSize: 20, fontWeight: 600 }}>Welcome back{user.full_name ? `, ${user.full_name.split(' ')[0]}` : ''}</h1>
+          <p style={{ margin: 0, color: 'var(--text-2)', lineHeight: 1.55 }}>
+            Your fleet admin hasn’t opened the dashboard to your role. Use the menu to get to the pages you work in.
+          </p>
+        </div>
+      </FleetShell>
+    );
+  }
 
   return (
     <FleetShell user={user} title="Dashboard">
+      {denied && <AccessDeniedNotice area={denied} />}
       <Suspense fallback={null}>
         <InviteBanner userId={user.id} />
       </Suspense>

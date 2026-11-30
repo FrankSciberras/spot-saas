@@ -11,6 +11,7 @@
 import { revalidatePath } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/server';
 import { requireRole } from '@/lib/auth/session';
+import { can } from '@/lib/permissions';
 
 export interface FleetDetails {
   name: string;
@@ -44,7 +45,9 @@ const clean = (v: unknown, max: number): string | null => {
 
 /** Current details of the caller's active fleet (admins only). */
 export async function getFleetDetailsAction(): Promise<Result> {
-  const user = await requireRole(['admin']);
+  // Admins, or staff allowed to view Settings (Admin → Permissions).
+  const user = await requireRole(['admin', 'staff']);
+  if (!(await can(user, 'settings', 'view'))) return { error: 'Your role can’t see fleet settings.' };
   const admin = createAdminClient();
   const { data, error } = await admin
     .from('organizations')
@@ -57,7 +60,9 @@ export async function getFleetDetailsAction(): Promise<Result> {
 
 /** Save the fleet's name, business identity and contact details. */
 export async function updateFleetDetailsAction(input: FleetDetailsInput): Promise<Result> {
-  const user = await requireRole(['admin']);
+  // Admins, or staff allowed to edit Settings (Admin → Permissions).
+  const user = await requireRole(['admin', 'staff']);
+  if (!(await can(user, 'settings', 'edit'))) return { error: 'Your role can’t change fleet settings.' };
 
   const name = clean(input.name, 80);
   if (!name || name.length < 2) return { error: 'Give your fleet a name (at least 2 characters).' };
@@ -121,7 +126,8 @@ function parseSpeedLimit(raw: string | number | null): { value: number | null } 
 
 /** Save only the fleet speed limit (empty / null turns speeding alerts off). */
 export async function updateSpeedLimitAction(raw: string | number | null): Promise<Result> {
-  const user = await requireRole(['admin']);
+  const user = await requireRole(['admin', 'staff']);
+  if (!(await can(user, 'settings', 'edit'))) return { error: 'Your role can’t change fleet settings.' };
   const speed = parseSpeedLimit(raw);
   if ('error' in speed) return { error: speed.error };
 
