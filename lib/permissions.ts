@@ -157,7 +157,7 @@ export async function requireDriverPermission(
   action: PermissionAction = 'view',
 ): Promise<void> {
   if (await canAsDriver(user, resource, action)) return;
-  redirect(`/driver?denied=${resource}`);
+  redirect(`/driver?denied=${resource}${action === 'view' ? '' : `.${action}`}`);
 }
 
 /** Driver-app API guard: null when allowed, else the 403 to return. */
@@ -209,7 +209,7 @@ export async function requirePermission(
   action: PermissionAction = 'view',
 ): Promise<void> {
   if (await can(user, resource, action)) return;
-  redirect(`${homeFor(user)}?denied=${resource}`);
+  redirect(`${homeFor(user)}?denied=${resource}${action === 'view' ? '' : `.${action}`}`);
 }
 
 const ACTION_WORD: Record<PermissionAction, string> = {

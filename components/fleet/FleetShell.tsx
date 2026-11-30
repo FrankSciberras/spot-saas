@@ -103,7 +103,9 @@ export default function FleetShell({ user, title, children, variant = 'fleet' }:
           user={user}
           isMobile={isMobile}
         />
-        <div style={{ padding: '22px 24px 32px' }} className="pad-mobile">
+        {/* Extra room at the bottom so the last rows can scroll clear of the
+            round "Ask AI" button in the corner (components/assistant). */}
+        <div style={{ padding: '22px 24px 96px' }} className="pad-mobile">
           {children}
         </div>
       </main>

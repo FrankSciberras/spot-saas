@@ -30,7 +30,7 @@ export default async function DriverDashboardPage({
     return (
       <FleetShell user={user} variant="driver" title="Home">
         <div className={styles.page}>
-          {denied && <AccessDeniedNotice area={denied} driver />}
+          {denied && <AccessDeniedNotice denied={denied} driver />}
           <div className={styles.errorCard}>
             <h2>Welcome</h2>
             <p>Your fleet keeps this screen switched off. Use the menu to get to your shifts, roster and messages.</p>
@@ -165,7 +165,7 @@ export default async function DriverDashboardPage({
 
   return (
     <FleetShell user={user} variant="driver" title="Dashboard">
-      {denied && <AccessDeniedNotice area={denied} driver />}
+      {denied && <AccessDeniedNotice denied={denied} driver />}
       <Suspense fallback={null}>
         <InviteBanner userId={user.id} />
       </Suspense>

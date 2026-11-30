@@ -43,7 +43,7 @@ export default async function FleetDashboardPage({
   if (!(await can(user, 'dashboard', 'view'))) {
     return (
       <FleetShell user={user} title="Home">
-        {denied && <AccessDeniedNotice area={denied} />}
+        {denied && <AccessDeniedNotice denied={denied} />}
         <div className="card" style={{ padding: 24, maxWidth: 560 }}>
           <h1 style={{ margin: '0 0 8px', fontSize: 20, fontWeight: 600 }}>Welcome back{user.full_name ? `, ${user.full_name.split(' ')[0]}` : ''}</h1>
           <p style={{ margin: 0, color: 'var(--text-2)', lineHeight: 1.55 }}>
@@ -56,7 +56,7 @@ export default async function FleetDashboardPage({
 
   return (
     <FleetShell user={user} title="Dashboard">
-      {denied && <AccessDeniedNotice area={denied} />}
+      {denied && <AccessDeniedNotice denied={denied} />}
       <Suspense fallback={null}>
         <InviteBanner userId={user.id} />
       </Suspense>
