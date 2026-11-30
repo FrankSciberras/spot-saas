@@ -68,6 +68,16 @@ export const RELEASES: Release[] = [
         area: 'Settings',
         text: 'New fleets now start on the light dashboard. Switch to dark any time in Settings → Preferences.',
       },
+      {
+        tag: 'fixed',
+        area: 'Sign-up',
+        text: 'Signing up with your email could stop at “An unexpected error occurred” if the page had been open while we released an update. It now goes through every time.',
+      },
+      {
+        tag: 'fixed',
+        area: 'Platform',
+        text: 'Forms opened before an update (like naming your fleet) now reload into the new version instead of showing an error screen.',
+      },
     ],
   },
   {

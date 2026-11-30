@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
-import { chatSessionReadyAction, chatSignupAction, chatVerifyCodeAction, resendSignupCodeAction, type SignupVerifyType } from '@/lib/actions/auth-email';
+import { chatSessionReadyAction, type SignupVerifyType } from '@/lib/actions/auth-email';
+// A fixed API route, not Server Actions: the chat sits on pages people leave
+// open across deploys (see app/api/auth/email/route.ts).
+import { chatSignup, chatVerifyCode, resendSignupCode } from '@/lib/auth/email-client';
 import { submitChatLeadAction } from '@/lib/actions/contact';
 import { trackEvent, trackSignupError, trackSignupStep } from '@/lib/analytics/client';
 import { SIGNUP_RESEND_COOLDOWN } from '@/lib/auth/email-limits';
@@ -800,7 +803,7 @@ function SignupPanel({ trial, onClose, onDone }: { trial: TrialCopy; onClose: ()
     try {
       markStarted();
       trackEvent('Signup started', { label: 'Chat' });
-      const res = await chatSignupAction(email, password);
+      const res = await chatSignup(email, password);
       if (res.error) { setErr(res.error); trackSignupError(res.error, 'Chat'); return; }
       if (res.status === 'signed_in') { enterApp(); return; }
       setVerifyType(res.verifyType ?? 'signup');
@@ -821,7 +824,7 @@ function SignupPanel({ trial, onClose, onDone }: { trial: TrialCopy; onClose: ()
     setErr('');
     setBusy(true);
     try {
-      const res = await chatVerifyCodeAction(email, code, verifyType);
+      const res = await chatVerifyCode(email, code, verifyType);
       if (!res.ok) { setErr(res.error || 'Could not verify that code.'); trackSignupError(res.error || 'code is invalid', 'Chat'); return; }
       enterApp();
     } catch {
@@ -836,7 +839,7 @@ function SignupPanel({ trial, onClose, onDone }: { trial: TrialCopy; onClose: ()
     setErr('');
     setBusy(true);
     try {
-      const res = await resendSignupCodeAction(email);
+      const res = await resendSignupCode(email);
       if (!res.ok) {
         setErr(res.error || 'Could not send a new code.');
         trackSignupError(res.error, 'Chat');

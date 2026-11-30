@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { requestPasswordResetAction } from '@/lib/actions/auth-email';
+import { requestPasswordReset } from '@/lib/auth/email-client';
 import styles from './ChangePasswordForm.module.css';
 
 /**
@@ -40,7 +40,7 @@ export default function ChangePasswordForm() {
     setSuccess('');
     setLoading(true);
     try {
-      const res = await requestPasswordResetAction(googleOnlyEmail);
+      const res = await requestPasswordReset(googleOnlyEmail);
       if (!res.ok) {
         setError(res.error || 'Could not send the link. Please try again.');
         return;
