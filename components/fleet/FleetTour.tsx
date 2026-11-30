@@ -55,7 +55,7 @@ const STEPS: TourStep[] = [
   },
   {
     title: "You're all set!",
-    body: 'The checklist at the top of your dashboard shows the quickest way to get your drivers and vehicles in. You can replay this tour any time from “Help & tour” at the bottom of the menu.',
+    body: 'The checklist at the top of your dashboard shows the quickest way to get your drivers and vehicles in. You can replay this tour any time from “Help and tour” in your account menu (top right).',
   },
 ];
 
@@ -92,7 +92,7 @@ export default function FleetTour({ userId, role, tourCompleted }: Props) {
     setMounted(true);
     // The shell renders this on every /fleet page, but the tour is a welcome to
     // the dashboard — it should greet you there, not ambush you on Settings.
-    // Manual replay (the "Help & tour" event below) still works anywhere.
+    // Manual replay ("Help and tour" in the account menu) still works anywhere.
     if (pathname !== '/fleet') return;
     // Server-persisted "seen" flag wins — the tour shows only once, ever.
     if (tourCompleted) return;
@@ -181,7 +181,7 @@ export default function FleetTour({ userId, role, tourCompleted }: Props) {
     setI(0);
   }, [userId]);
 
-  // Manual replay: triggered by the "Help & tour" entry in the sidebar.
+  // Manual replay: triggered by "Help and tour" in the account menu (FleetAccountMenu).
   useEffect(() => {
     const onStart = () => {
       setOffer(false);

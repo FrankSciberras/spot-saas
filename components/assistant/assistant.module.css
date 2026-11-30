@@ -1,6 +1,80 @@
 /* Rovora AI — chat panel + topbar button. Uses the fleet design tokens
    (app/fleet/fleet-theme.css), so light/dark and brand accent just work. */
 
+/* ── Round "Ask AI" button, bottom-right on every dashboard page ─────────────
+   Under dialogs (z-index 1000) and the install prompt (45); the tour offer
+   (fleet-theme.css) sits above it. On phones it clears the bottom tab bar. */
+.fab {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 40;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 50%;
+  background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--accent) 72%, #0b5d3b));
+  color: #fff;
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--accent) 40%, transparent), 0 2px 6px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  animation: fabIn 0.25s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+.fab:hover {
+  transform: translateY(-2px) scale(1.04);
+  box-shadow: 0 14px 34px color-mix(in srgb, var(--accent) 48%, transparent), 0 3px 8px rgba(0, 0, 0, 0.2);
+}
+.fab:focus-visible {
+  outline: 3px solid var(--accent-line);
+  outline-offset: 3px;
+}
+/* The words, for screen readers and on hover (desktop). */
+.fabLabel {
+  position: absolute;
+  right: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--bg-1);
+  border: 1px solid var(--line-2);
+  color: var(--text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+.fab:hover .fabLabel,
+.fab:focus-visible .fabLabel {
+  opacity: 1;
+}
+@keyframes fabIn {
+  from { opacity: 0; transform: scale(0.85); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-width: 720px) {
+  .fab {
+    right: 14px;
+    bottom: calc(var(--bottom-nav-h, 60px) + env(safe-area-inset-bottom, 0px) + 14px);
+    width: 52px;
+    height: 52px;
+  }
+  .fabLabel {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fab {
+    animation: none;
+    transition: none;
+  }
+}
+
 /* ── Topbar button ─────────────────────────────────────────────────────────── */
 .askBtn {
   display: inline-flex;

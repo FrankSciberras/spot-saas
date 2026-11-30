@@ -10,8 +10,9 @@ import type { AssistantContext, AssistantTool, Source, ToolResult } from '../typ
 import type { ToolSpec } from '../openai';
 import { OPS_TOOLS } from './ops';
 import { MONEY_TOOLS } from './money';
+import { HELP_TOOLS } from './help';
 
-export const ALL_TOOLS: AssistantTool[] = [...OPS_TOOLS, ...MONEY_TOOLS];
+export const ALL_TOOLS: AssistantTool[] = [...OPS_TOOLS, ...MONEY_TOOLS, ...HELP_TOOLS];
 
 const BY_NAME = new Map(ALL_TOOLS.map((t) => [t.name, t]));
 

@@ -35,13 +35,43 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-11-ai-help',
+    date: '2026-11-30',
+    dateHuman: 'November 2026',
+    title: 'Rovora AI now helps with anything in Rovora, from a button on every page',
+    summary:
+      'Ask Rovora AI how to do something, where to find it or what’s new, as well as questions about your fleet. It’s one tap away in the corner of every dashboard page.',
+    highlight: true,
+    items: [
+      {
+        tag: 'new',
+        area: 'Rovora AI',
+        text: 'A round “Ask AI” button sits in the bottom-right corner of every dashboard page, so help is always one tap away.',
+      },
+      {
+        tag: 'improved',
+        area: 'Rovora AI',
+        text: 'Ask how to do anything in Rovora (add a driver, import from Bolt, set up driver pay, change plans) and get step-by-step answers with a link to the right page.',
+      },
+      {
+        tag: 'improved',
+        area: 'Rovora AI',
+        text: 'Ask “what’s new?” to hear about the latest Rovora updates.',
+      },
+      {
+        tag: 'improved',
+        area: 'Rovora AI',
+        text: 'Also helps with everyday fleet tasks, like wording a message to your drivers, and clearly says when an answer is general advice rather than your own data.',
+      },
+    ],
+  },
+  {
     id: '2026-11-smoother-setup',
     date: '2026-11-30',
     dateHuman: 'November 2026',
     title: 'A smoother start: set up your fleet and bring it in from Bolt without leaving the dashboard',
     summary:
       'Naming your fleet now happens right on top of your new dashboard, and Bolt fleets bring every driver and car across in a pop-up on the dashboard itself.',
-    highlight: true,
     items: [
       {
         tag: 'improved',
