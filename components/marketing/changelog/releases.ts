@@ -73,6 +73,11 @@ export const RELEASES: Release[] = [
         area: 'Staff',
         text: 'Staff no longer see add, edit or renew buttons that their role can’t use.',
       },
+      {
+        tag: 'fixed',
+        area: 'Notifications',
+        text: 'Deleting a notification that went to everyone (like “Roster published”) now only removes it from your own list. Before, it disappeared for the whole fleet.',
+      },
     ],
   },
   {
