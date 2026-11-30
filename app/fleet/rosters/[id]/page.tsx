@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { notFound } from 'next/navigation';
 import FleetShell from '@/components/fleet/FleetShell';
 import RosterEditor from '@/components/admin/RosterEditor';
+import { can, requirePermission } from '@/lib/permissions';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -13,7 +14,9 @@ export default async function RosterDetailPage({ params }: PageProps) {
   const { id } = await params;
   const user = await requireRole(['admin', 'staff']);
   await requireModule(user.organization_id, 'rostering');
+  await requirePermission(user, 'rosters', 'view');
   const isAdmin = user.role === 'admin';
+  const [canSave, canAddDriver] = await Promise.all([can(user, 'rosters', 'edit'), can(user, 'drivers', 'create')]);
   const supabase = await createClient();
 
   // Get roster with assignments
@@ -83,6 +86,8 @@ export default async function RosterDetailPage({ params }: PageProps) {
         drivers={drivers || []}
         mode="edit"
         isAdmin={isAdmin}
+        canAddDriver={canAddDriver}
+        canSave={canSave}
       />
     </FleetShell>
   );

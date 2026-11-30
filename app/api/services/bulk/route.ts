@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getSession } from '@/lib/auth/session';
 import { createAuditLogEntry, getAuditActor } from '@/lib/audit/log';
+import { permissionDenied } from '@/lib/permissions';
+import { createAdminClient } from '@/lib/supabase/server';
 
 /**
  * DELETE /api/services/bulk
@@ -14,14 +16,13 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  // Deleting service records is ADMIN-only in RLS ("Admins delete services in
-  // org"), so gate on the caller's admin role in their ACTIVE fleet — otherwise
-  // staff would get a 200 while RLS silently deletes 0 rows.
-  if (session.role !== 'admin') {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-  }
+  // Admins, or staff allowed to delete services (Admin → Permissions). Deleting
+  // is ADMIN-only in RLS ("Admins delete services in org"), so staff use the
+  // service role — every query below is scoped to the active fleet.
+  const denied = await permissionDenied(session, 'services', 'delete');
+  if (denied) return denied;
 
-  const supabase = await createClient();
+  const supabase = session.role === 'admin' ? await createClient() : createAdminClient();
   const actor = await getAuditActor(session.id);
 
   const body = await request.json();

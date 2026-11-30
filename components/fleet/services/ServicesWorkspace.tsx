@@ -38,6 +38,8 @@ interface Props {
   dueSoon: DueSoonVehicle[];
   overdueCount: number;
   spendMonth: number;
+  /** Admin → Permissions: may log a service (admins always). */
+  canCreate?: boolean;
 }
 
 const SVC_STATUS: Record<SvcStatus, { label: string; color: string; bg: string; dot: string }> = {
@@ -90,7 +92,7 @@ function SvcStat({ label, value, sub, icon, accent }: { label: string; value: Re
   );
 }
 
-export default function ServicesWorkspace({ records, spend6mo, dueSoon, overdueCount, spendMonth }: Props) {
+export default function ServicesWorkspace({ records, spend6mo, dueSoon, overdueCount, spendMonth, canCreate = true }: Props) {
   // Amounts in the fleet's currency (Settings → General → Money).
   const fmtEUR = useMoney();
   const router = useRouter();
@@ -135,9 +137,11 @@ export default function ServicesWorkspace({ records, spend6mo, dueSoon, overdueC
               <button style={st.secondaryBtn} className="fleetHover" onClick={() => router.refresh()}>
                 <FleetIcon name="filter" size={14} /> Refresh
               </button>
-              <button style={st.primaryBtn} className="fleetHover" onClick={() => router.push('/fleet/services/new')}>
-                <FleetIcon name="plus" size={14} stroke={2.2} /> Schedule service
-              </button>
+              {canCreate && (
+                <button style={st.primaryBtn} className="fleetHover" onClick={() => router.push('/fleet/services/new')}>
+                  <FleetIcon name="plus" size={14} stroke={2.2} /> Schedule service
+                </button>
+              )}
             </div>
           </div>
         </div>

@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import FleetShell from '@/components/fleet/FleetShell';
 import FleetPageSkeleton from '@/components/fleet/FleetPageSkeleton';
 import RostersWorkspace, { type RosterItem } from '@/components/fleet/rosters/RostersWorkspace';
+import { can, requirePermission } from '@/lib/permissions';
 
 type FleetUser = Awaited<ReturnType<typeof requireRole>>;
 
@@ -16,6 +17,7 @@ function fmtDate(d: string | null): string {
 export default async function RostersPage() {
   const user = await requireRole(['admin', 'staff']);
   await requireModule(user.organization_id, 'rostering');
+  await requirePermission(user, 'rosters', 'view');
   return (
     <FleetShell user={user} title="Rosters">
       <Suspense fallback={<FleetPageSkeleton variant="list" stats={0} />}>
@@ -46,5 +48,5 @@ async function RostersContent({ user }: { user: FleetUser }) {
     status: r.status || 'draft',
   }));
 
-  return <RostersWorkspace rosters={rosters} canManage={isAdmin} />;
+  return <RostersWorkspace rosters={rosters} canManage={await can(user, 'rosters', 'create')} />;
 }

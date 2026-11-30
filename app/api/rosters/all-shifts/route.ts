@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient, createAdminClient } from '@/lib/supabase/server';
 import { getSession } from '@/lib/auth/session';
+import { permissionDenied, viewDenied } from '@/lib/permissions';
 
 export async function GET() {
   try {
@@ -10,6 +11,8 @@ export async function GET() {
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const viewBlocked = await viewDenied(session, 'rosters');
+    if (viewBlocked) return viewBlocked;
     const supabase = await createClient();
 
     const today = new Date();

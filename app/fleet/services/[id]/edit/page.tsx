@@ -6,6 +6,7 @@ import FleetShell from '@/components/fleet/FleetShell';
 import FleetBackLink from '@/components/fleet/FleetBackLink';
 import ServiceForm from '@/components/admin/ServiceForm';
 import styles from '@/components/admin/AdminForms.module.css';
+import { requirePermission } from '@/lib/permissions';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -13,8 +14,9 @@ interface PageProps {
 
 export default async function EditServicePage({ params }: PageProps) {
   const { id } = await params;
-  const user = await requireRole(['admin']);
+  const user = await requireRole(['admin', 'staff']);
   await requireModule(user.organization_id, 'maintenance');
+  await requirePermission(user, 'services', 'edit');
   const supabase = await createClient();
 
   // Get the service

@@ -18,6 +18,10 @@ interface VehicleDamageTrackerProps {
   vehicleId: string;
   initialDamages: VehicleDamage[];
   isAdmin: boolean;
+  /** Admin → Permissions (admins always). */
+  canCreate?: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
   sideZoneConfig?: Record<string, { path: string; hoverColor?: string }>;
   topZoneConfig?: Record<string, { path: string; hoverColor?: string }>;
   sideImageUrl?: string;
@@ -46,7 +50,7 @@ function formatDate(dateStr: string): string {
   });
 }
 
-export default function VehicleDamageTracker({ vehicleId, initialDamages, isAdmin, sideZoneConfig, topZoneConfig, sideImageUrl, topImageUrl }: VehicleDamageTrackerProps) {
+export default function VehicleDamageTracker({ vehicleId, initialDamages, isAdmin, canCreate = true, canEdit = true, canDelete = isAdmin, sideZoneConfig, topZoneConfig, sideImageUrl, topImageUrl }: VehicleDamageTrackerProps) {
   const [damages, setDamages] = useState<VehicleDamage[]>(initialDamages);
   const [selectedZone, setSelectedZone] = useState<DamageZone | null>(null);
   const [hoveredZone, setHoveredZone] = useState<DamageZone | null>(null);
@@ -441,9 +445,11 @@ export default function VehicleDamageTracker({ vehicleId, initialDamages, isAdmi
         </div>
 
         <div style={{ marginLeft: 'auto' }}>
-          <button className="btn btn-primary" onClick={() => openAddModal(selectedZone || undefined)}>
-            + Add Damage
-          </button>
+          {canCreate && (
+            <button className="btn btn-primary" onClick={() => openAddModal(selectedZone || undefined)}>
+              + Add Damage
+            </button>
+          )}
         </div>
       </div>
 
@@ -507,10 +513,12 @@ export default function VehicleDamageTracker({ vehicleId, initialDamages, isAdmi
               )}
 
               <div className={styles.damageCardActions}>
-                <button className="btn btn-sm btn-outline" onClick={() => openEditModal(damage)}>
-                  Edit
-                </button>
-                {isAdmin && (
+                {canEdit && (
+                  <button className="btn btn-sm btn-outline" onClick={() => openEditModal(damage)}>
+                    Edit
+                  </button>
+                )}
+                {canDelete && (
                   deletingId === damage.id ? (
                     <>
                       <button
@@ -556,9 +564,11 @@ export default function VehicleDamageTracker({ vehicleId, initialDamages, isAdmi
               : 'Click on a zone in the diagram above or use the button to report a damage.'
             }
           </div>
-          <button className="btn btn-primary" onClick={() => openAddModal(selectedZone || undefined)}>
-            + Add Damage
-          </button>
+          {canCreate && (
+            <button className="btn btn-primary" onClick={() => openAddModal(selectedZone || undefined)}>
+              + Add Damage
+            </button>
+          )}
         </div>
       )}
 

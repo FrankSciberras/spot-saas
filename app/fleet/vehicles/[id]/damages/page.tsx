@@ -5,6 +5,8 @@ import FleetShell from '@/components/fleet/FleetShell';
 import FleetBackLink from '@/components/fleet/FleetBackLink';
 import VehicleDamageTracker from '@/components/admin/VehicleDamageTracker';
 import styles from '@/components/admin/AdminForms.module.css';
+import { can, requirePermission } from '@/lib/permissions';
+import { requireModule } from '@/lib/modules/guard';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -34,8 +36,15 @@ function buildZoneMap(zones: unknown): ZoneMap {
 export default async function VehicleDamagesPage({ params }: PageProps) {
   const { id } = await params;
   const user = await requireRole(['admin', 'staff']);
+  await requireModule(user.organization_id, 'maintenance');
+  await requirePermission(user, 'damages', 'view');
   const supabase = await createClient();
   const isAdmin = user.role === 'admin';
+  const [canCreate, canEdit, canDelete] = await Promise.all([
+    can(user, 'damages', 'create'),
+    can(user, 'damages', 'edit'),
+    can(user, 'damages', 'delete'),
+  ]);
 
   const { data: vehicle, error: vehicleError } = await supabase
     .from('vehicles')
@@ -117,6 +126,9 @@ export default async function VehicleDamagesPage({ params }: PageProps) {
         vehicleId={id}
         initialDamages={damages || []}
         isAdmin={isAdmin}
+        canCreate={canCreate}
+        canEdit={canEdit}
+        canDelete={canDelete}
         sideZoneConfig={Object.keys(sideZoneConfigMap).length > 0 ? sideZoneConfigMap : undefined}
         topZoneConfig={Object.keys(topZoneConfigMap).length > 0 ? topZoneConfigMap : undefined}
         sideImageUrl={sideImageUrl}

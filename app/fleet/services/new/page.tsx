@@ -5,6 +5,7 @@ import FleetShell from '@/components/fleet/FleetShell';
 import FleetBackLink from '@/components/fleet/FleetBackLink';
 import ServiceForm from '@/components/admin/ServiceForm';
 import styles from '@/components/admin/AdminForms.module.css';
+import { requirePermission } from '@/lib/permissions';
 
 interface PageProps {
   searchParams: Promise<{ vehicle?: string }>;
@@ -13,6 +14,7 @@ interface PageProps {
 export default async function NewServicePage({ searchParams }: PageProps) {
   const user = await requireRole(['admin', 'staff']);
   await requireModule(user.organization_id, 'maintenance');
+  await requirePermission(user, 'services', 'create');
   const supabase = await createClient();
   const { vehicle: preselectedVehicleId } = await searchParams;
 

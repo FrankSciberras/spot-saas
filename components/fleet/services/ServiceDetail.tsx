@@ -49,7 +49,10 @@ interface Props {
   service: ServiceDetailRecord;
   vehicle: ServiceDetailVehicle | null;
   siblings: SiblingService[];
-  isAdmin: boolean;
+  /** Admin → Permissions (admins always). */
+  canCreate: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
 }
 
 const STATUS_META: Record<SvcDetailStatus, { label: string; color: string; bg: string }> = {
@@ -126,7 +129,7 @@ function partsList(raw: string): string[] {
     .filter(Boolean);
 }
 
-export default function ServiceDetail({ service, vehicle, siblings, isAdmin }: Props) {
+export default function ServiceDetail({ service, vehicle, siblings, canCreate, canEdit, canDelete }: Props) {
   // Amounts in the fleet's currency (Settings → General → Money).
   const fmtEUR = useMoney();
   // "Due soon" distance (Settings → Maintenance).
@@ -180,11 +183,13 @@ export default function ServiceDetail({ service, vehicle, siblings, isAdmin }: P
           </div>
         </div>
         <div style={st.headerActions} className="full-mobile">
-          {isAdmin && (
+          {canEdit && (
+            <Link href={`/fleet/services/${service.id}/edit`} style={st.secondaryBtn} className="fleetHover">
+              <FleetIcon name="pencil" size={14} /> Edit
+            </Link>
+          )}
+          {canDelete && (
             <>
-              <Link href={`/fleet/services/${service.id}/edit`} style={st.secondaryBtn} className="fleetHover">
-                <FleetIcon name="pencil" size={14} /> Edit
-              </Link>
               <DeleteRecordButton
                 endpoint={`/api/services/${service.id}`}
                 redirectTo="/fleet/services"
@@ -347,7 +352,7 @@ export default function ServiceDetail({ service, vehicle, siblings, isAdmin }: P
                     <span className="mono tnum" style={{ fontSize: 13, color: 'var(--text-1)' }}>{fmtDate(service.nextServiceDate)}</span>
                   </div>
                 )}
-                {vehicle && (
+                {vehicle && canCreate && (
                   <Link
                     href={`/fleet/services/new?vehicle=${vehicle.id}`}
                     style={{ ...st.secondaryBtn, marginTop: 14, width: '100%', justifyContent: 'center' }}

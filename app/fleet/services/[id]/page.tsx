@@ -9,6 +9,7 @@ import ServiceDetail, {
   type SiblingService,
   type SvcDetailStatus,
 } from '@/components/fleet/services/ServiceDetail';
+import { can, requirePermission } from '@/lib/permissions';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -49,8 +50,13 @@ export default async function ServiceDetailPage({ params }: PageProps) {
   const { id } = await params;
   const user = await requireRole(['admin', 'staff']);
   await requireModule(user.organization_id, 'maintenance');
+  await requirePermission(user, 'services', 'view');
   const supabase = await createClient();
-  const isAdmin = user.role === 'admin';
+  const [canCreate, canEdit, canDelete] = await Promise.all([
+    can(user, 'services', 'create'),
+    can(user, 'services', 'edit'),
+    can(user, 'services', 'delete'),
+  ]);
 
   const { data: service, error } = await supabase
     .from('vehicle_services')
@@ -131,7 +137,7 @@ export default async function ServiceDetailPage({ params }: PageProps) {
 
   return (
     <FleetShell user={user} title={`${record.typeLabel}${vehicle ? ` · ${vehicle.plate}` : ''}`}>
-      <ServiceDetail service={record} vehicle={vehicle} siblings={siblings} isAdmin={isAdmin} />
+      <ServiceDetail service={record} vehicle={vehicle} siblings={siblings} canCreate={canCreate} canEdit={canEdit} canDelete={canDelete} />
     </FleetShell>
   );
 }

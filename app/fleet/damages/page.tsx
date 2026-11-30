@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import FleetShell from '@/components/fleet/FleetShell';
 import FleetPageSkeleton from '@/components/fleet/FleetPageSkeleton';
 import DamagesWorkspace, { type DamageVehicle } from '@/components/fleet/damages/DamagesWorkspace';
+import { can, requirePermission } from '@/lib/permissions';
 
 type FleetUser = Awaited<ReturnType<typeof requireRole>>;
 
@@ -13,6 +14,7 @@ const PLATE_COLORS = ['#1e293b', '#0f172a', '#0c4a6e', '#7f1d1d', '#854d0e', '#1
 export default async function FleetDamagesPage() {
   const user = await requireRole(['admin', 'staff']);
   await requireModule(user.organization_id, 'maintenance');
+  await requirePermission(user, 'damages', 'view');
   return (
     <FleetShell user={user} title="Fleet Damages">
       <Suspense fallback={<FleetPageSkeleton variant="grid" stats={0} />}>
@@ -66,5 +68,6 @@ async function DamagesContent({ user }: { user: FleetUser }) {
       return b.damages.open - a.damages.open;
     });
 
-  return <DamagesWorkspace vehicles={vehicles} canManage={isAdmin} />;
+  // "Add vehicle" here follows the Vehicles → Create switch.
+  return <DamagesWorkspace vehicles={vehicles} canManage={await can(user, 'vehicles', 'create')} />;
 }
