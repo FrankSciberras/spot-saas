@@ -6,6 +6,7 @@ import { signStorageUrls } from '@/lib/storage/signed';
 import FleetShell from '@/components/fleet/FleetShell';
 import FleetPageHeader, { fleetPrimaryBtn } from '@/components/fleet/FleetPageHeader';
 import styles from './shifts.module.css';
+import { canAsDriver, requireDriverPermission } from '@/lib/permissions';
 
 // SVG Icons
 const PlayIcon = () => (
@@ -48,6 +49,8 @@ const ImageIcon = () => (
  */
 export default async function DriverShiftsPage() {
   const user = await requireRole(['driver']);
+  await requireDriverPermission(user, 'shifts', 'view');
+  const canStartShift = await canAsDriver(user, 'shifts', 'create');
   const fleetSettings = await getFleetSettings(user.organization_id);
   const supabase = await createClient();
 
@@ -124,10 +127,12 @@ export default async function DriverShiftsPage() {
           title="Shifts"
           count={shifts?.length ?? 0}
           action={
-            <Link href="/driver/go-online" className="fleetHover" style={fleetPrimaryBtn}>
-              <PlayIcon />
-              Start shift
-            </Link>
+            canStartShift ? (
+              <Link href="/driver/go-online" className="fleetHover" style={fleetPrimaryBtn}>
+                <PlayIcon />
+                Start shift
+              </Link>
+            ) : undefined
           }
         />
 

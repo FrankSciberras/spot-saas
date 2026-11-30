@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import FleetShell from '@/components/fleet/FleetShell';
 import FleetPageSkeleton from '@/components/fleet/FleetPageSkeleton';
 import VehiclesWorkspace, { type VehicleItem, type VehStatus } from '@/components/fleet/vehicles/VehiclesWorkspace';
+import { canAsDriver, requireDriverPermission } from '@/lib/permissions';
 
 type DriverUser = Awaited<ReturnType<typeof requireRole>>;
 
@@ -23,6 +24,7 @@ function mapStatus(status: string): VehStatus {
  */
 export default async function DriverVehiclesPage() {
   const user = await requireRole(['driver']);
+  await requireDriverPermission(user, 'vehicles', 'view');
   return (
     <FleetShell user={user} variant="driver" title="Vehicles">
       <Suspense fallback={<FleetPageSkeleton variant="grid" />}>
@@ -34,6 +36,7 @@ export default async function DriverVehiclesPage() {
 
 async function DriverVehiclesContent({ user }: { user: DriverUser }) {
   const supabase = await createClient();
+  const showDamages = await canAsDriver(user, 'damages', 'view');
   const orgId = user.organization_id;
 
   const now = new Date();
@@ -130,7 +133,8 @@ async function DriverVehiclesContent({ user }: { user: DriverUser }) {
       monthlyRevenue: 0,
       km: v.mileage || 0,
       driver: driverList.length ? driverList.join(', ') : '—',
-      damages: damagesByVehicle.get(v.id) || { severe: 0, open: 0, total: 0 },
+      // Damage counts only when the fleet shows damages to drivers (Admin → Permissions).
+      damages: showDamages ? damagesByVehicle.get(v.id) || { severe: 0, open: 0, total: 0 } : { severe: 0, open: 0, total: 0 },
     };
   });
 

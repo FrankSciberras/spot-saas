@@ -70,7 +70,10 @@ export default function DashboardClient(props: {
   hasActiveShift: boolean;
   /** The fleet expects location sharing during shifts. */
   liveTracking: boolean;
+  /** Admin → Permissions → Driver: may start a shift. (Ending one is always allowed.) */
+  canStartShift?: boolean;
 }) {
+  const canStart = props.canStartShift ?? true;
   // Amounts in the fleet's currency (Settings → General → Money).
   const formatCurrency = useMoney();
   const router = useRouter();
@@ -199,14 +202,14 @@ export default function DashboardClient(props: {
               </svg>
               {ending ? 'Ending…' : 'End Shift'}
             </button>
-          ) : (
+          ) : canStart ? (
             <Link href="/driver/go-online" className={styles.dashboardPrimaryAction}>
               <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
                 <path d="M8 5v14l11-7z" />
               </svg>
               Start Shift
             </Link>
-          )}
+          ) : null}
           <Link href="/driver/earnings" className={styles.dashboardSecondaryAction}>My Earnings</Link>
           {endError && (
             <span style={{ color: 'var(--color-danger)', fontSize: 12, alignSelf: 'center' }}>{endError}</span>
@@ -368,9 +371,9 @@ export default function DashboardClient(props: {
               {/* Don't offer "Start Shift" to someone who is already on one. */}
               {props.hasActiveShift ? (
                 <Link href="/driver/end-shift" className={styles.actionTile}>End Shift</Link>
-              ) : (
+              ) : canStart ? (
                 <Link href="/driver/go-online" className={styles.actionTile}>Start Shift</Link>
-              )}
+              ) : null}
               <Link href="/driver/shifts" className={styles.actionTile}>My Shifts</Link>
               <Link href="/driver/settlements" className={styles.actionTile}>Settlements</Link>
               <Link href="/driver/profile" className={styles.actionTile}>Profile</Link>

@@ -14,6 +14,7 @@
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { requireRole } from '@/lib/auth/session';
+import { canAsDriver } from '@/lib/permissions';
 
 type Result = { error?: string; ok?: boolean };
 
@@ -24,6 +25,10 @@ export async function updateMyDriverProfileAction(input: {
   address?: string | null;
 }): Promise<Result> {
   const user = await requireRole(['driver']);
+  // Admin → Permissions → Driver: "Drivers → Edit" lets drivers change their own details.
+  if (!(await canAsDriver(user, 'drivers', 'edit'))) {
+    return { error: 'Your fleet manages these details for you. Ask your fleet manager to change them.' };
+  }
 
   const clean = (v: string | null | undefined): string | null => {
     if (v === null || v === undefined) return null;

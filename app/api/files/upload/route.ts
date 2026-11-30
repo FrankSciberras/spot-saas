@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient, createAdminClient } from '@/lib/supabase/server';
 import { getSession } from '@/lib/auth/session';
+import { driverPermissionDenied } from '@/lib/permissions';
 
 /**
  * POST /api/files/upload
@@ -44,6 +45,13 @@ export async function POST(request: Request) {
 
     if (!owner) {
       return NextResponse.json({ error: 'Owner not found' }, { status: 404 });
+    }
+
+    // A driver uploading their own documents: only when the fleet lets drivers
+    // edit their own details (Admin → Permissions → Driver → Drivers → Edit).
+    if (session.role === 'driver' && !session.also_staff) {
+      const denied = await driverPermissionDenied(session, 'drivers', 'edit');
+      if (denied) return denied;
     }
 
     // Validate file type. The stored extension is derived from the MIME type,
