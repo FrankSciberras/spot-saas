@@ -36,7 +36,7 @@ export interface Release {
 export const RELEASES: Release[] = [
   {
     id: '2026-11-smoother-setup',
-    date: '2026-11-29',
+    date: '2026-11-30',
     dateHuman: 'November 2026',
     title: 'A smoother start: set up your fleet and bring it in from Bolt without leaving the dashboard',
     summary:
