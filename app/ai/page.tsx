@@ -45,8 +45,8 @@ export default function RovoraAiPage() {
           <span className="eyebrow"><span className="live" /> Rovora AI · Fleet assistant now live</span>
           <h1 className="hero-title">AI fleet management that does the <span className="pos">paperwork</span>.</h1>
           <p className="hero-sub">
-            Ask Rovora AI anything about your fleet in plain English — it&rsquo;s live in every
-            plan today. Next, it reads your receipts, imports your platform statements and gives
+            Ask Rovora AI anything about your fleet, or how to do anything in Rovora, in plain
+            English — it&rsquo;s live in every plan today. Next, it reads your receipts, imports your platform statements and gives
             a second opinion on repair bills. Join the early-access list to be first in.
           </p>
           <div className="hero-cta">
@@ -153,6 +153,7 @@ export default function RovoraAiPage() {
             bullets={[
               'Answers come from your fleet’s live data, not the internet',
               'Costs, drivers, services, documents — one question away',
+              'Stuck on something? Ask how — step-by-step help with a link to the right page',
               'Every answer linked to the underlying records',
             ]}
             visual={

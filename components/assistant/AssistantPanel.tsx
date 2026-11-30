@@ -241,10 +241,32 @@ export default function AssistantPanel() {
     if (modules.has('maintenance')) out.push('Which vehicles are due for a service?');
     if (isAdmin && modules.has('bolt')) out.push('How did Bolt do this week vs last week?');
     if (!isAdmin) out.push('Give me a quick overview of the fleet today');
-    return out.slice(0, 4);
+    // Not only data: how to do things in Rovora, and what changed lately.
+    const howTo = modules.has('bolt') && isAdmin ? 'How do I bring my drivers in from Bolt?' : 'How do I add a driver?';
+    return [...out.slice(0, 2), howTo, 'What’s new in Rovora?'];
   }, [avail?.role, modules, pathname]);
 
-  if (!mounted || !avail?.available || !open) return null;
+  if (!mounted || !avail?.available) return null;
+
+  // Closed: the round "Ask AI" button in the bottom-right corner, on every
+  // dashboard page (the topbar button stays too).
+  if (!open) {
+    return createPortal(
+      <div className="fleetTheme" data-fleet-theme={theme}>
+        <button
+          type="button"
+          className={styles.fab}
+          onClick={() => setOpen(true)}
+          aria-label="Ask Rovora AI"
+          title="Ask Rovora AI — about your fleet, or how to do anything in Rovora"
+        >
+          <SparkleIcon size={24} stroke={1.8} />
+          <span className={styles.fabLabel}>Ask AI</span>
+        </button>
+      </div>,
+      document.body,
+    );
+  }
 
   const usageLine =
     avail.enabled && avail.percent_used !== undefined
@@ -280,10 +302,11 @@ export default function AssistantPanel() {
         <div className={styles.body} ref={listRef} aria-live="polite">
           {messages.length === 0 ? (
             <div className={styles.empty}>
-              <p className={styles.emptyTitle}>Ask anything about your fleet</p>
+              <p className={styles.emptyTitle}>How can I help?</p>
               <p className={styles.emptyText}>
-                Answers come from your live dashboard data — drivers, vehicles, shifts, services
-                {avail.role === 'admin' ? ', bookkeeping and settlements' : ''} — with links to the records behind them.
+                Ask about your fleet — drivers, vehicles, shifts, services
+                {avail.role === 'admin' ? ', bookkeeping and settlements' : ''} — or how to do anything in Rovora,
+                and what&rsquo;s new. Answers link to the page or record behind them.
               </p>
               {avail.enabled && (
                 <div className={styles.starters}>
@@ -377,7 +400,7 @@ export default function AssistantPanel() {
               value={input}
               rows={1}
               maxLength={MAX_CHARS}
-              placeholder="Ask about drivers, cars, shifts, costs…"
+              placeholder="Ask about your fleet, or how to do anything…"
               aria-label="Ask Rovora AI"
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
@@ -407,7 +430,7 @@ export default function AssistantPanel() {
 
         <footer className={styles.footer}>
           {usageLine && <span>{usageLine}</span>}
-          <span>Answers come from your fleet’s data — check important numbers on the linked pages.</span>
+          <span>Fleet answers come from your data — check important numbers on the linked pages. Stuck? support@rovora.eu</span>
         </footer>
       </aside>
     </div>,
