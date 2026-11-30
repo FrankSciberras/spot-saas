@@ -1,10 +1,9 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { createClient, createAdminClient } from '@/lib/supabase/server';
 import { getSession } from '@/lib/auth/session';
 import { syncExtraVehicleBillingSafe } from '@/lib/billing/vehicle-billing';
 import type { UpdateVehicleInput } from '@/lib/types/database';
 import { permissionDenied, viewDenied } from '@/lib/permissions';
-import { createAdminClient } from '@/lib/supabase/server';
 
 interface RouteParams {
   params: Promise<{ id: string }>;

@@ -10,11 +10,13 @@
 
 import { getSession } from '@/lib/auth/session';
 import { evaluateNotificationRules, type EngineReport } from '@/lib/notifications/engine';
+import { can } from '@/lib/permissions';
 
 export async function runRulesNowAction(): Promise<{ error?: string; report?: EngineReport }> {
   const session = await getSession();
   if (!session) return { error: 'Not signed in.' };
-  if (session.role !== 'admin') return { error: 'Only a fleet admin can run notification rules.' };
+  // Running the rules sends notifications: admins, or staff allowed to send (Admin → Permissions).
+  if (!(await can(session, 'notifications', 'create'))) return { error: 'Your role can’t send notifications in this fleet.' };
 
   const report = await evaluateNotificationRules({ orgId: session.organization_id });
   return { report };

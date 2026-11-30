@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { createClient, createAdminClient } from '@/lib/supabase/server';
 import { getSession } from '@/lib/auth/session';
+import { permissionDenied } from '@/lib/permissions';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -18,6 +19,8 @@ export async function GET(request: Request, { params }: RouteParams) {
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+  const viewBlocked = await permissionDenied(session, 'notifications', 'view');
+  if (viewBlocked) return viewBlocked;
 
   const { data: rule, error } = await supabase
     .from('notification_rules')
@@ -40,16 +43,17 @@ export async function GET(request: Request, { params }: RouteParams) {
  */
 export async function PUT(request: Request, { params }: RouteParams) {
   const { id } = await params;
-  const supabase = await createClient();
   const session = await getSession();
 
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  if (session.role !== 'admin') {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-  }
+  // Admins, or staff allowed by Admin → Permissions (Notify → edit). RLS only lets admins
+  // write here, so staff use the service role — every query below is scoped to the fleet.
+  const denied = await permissionDenied(session, 'notifications', 'edit');
+  if (denied) return denied;
+  const supabase = session.role === 'admin' ? await createClient() : createAdminClient();
 
   const body = await request.json();
 
@@ -86,16 +90,17 @@ export async function PUT(request: Request, { params }: RouteParams) {
  */
 export async function DELETE(request: Request, { params }: RouteParams) {
   const { id } = await params;
-  const supabase = await createClient();
   const session = await getSession();
 
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  if (session.role !== 'admin') {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-  }
+  // Admins, or staff allowed by Admin → Permissions (Notify → delete). RLS only lets admins
+  // write here, so staff use the service role — every query below is scoped to the fleet.
+  const denied = await permissionDenied(session, 'notifications', 'delete');
+  if (denied) return denied;
+  const supabase = session.role === 'admin' ? await createClient() : createAdminClient();
 
   const { error } = await supabase
     .from('notification_rules')

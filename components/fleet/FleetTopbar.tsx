@@ -3,10 +3,9 @@
 import type { CSSProperties } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { SessionUser } from '@/lib/types/database';
+import type { SessionUser, PermissionResource } from '@/lib/types/database';
 import AskAiButton from '@/components/assistant/AskAiButton';
 import { useCan } from './FleetPermissionsProvider';
-import type { PermissionResource } from '@/lib/types/database';
 import type { PermissionAction } from '@/lib/permissions-config';
 import FleetIcon from './FleetIcon';
 import { useEnabledModules } from './FleetModulesProvider';
