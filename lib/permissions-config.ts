@@ -25,6 +25,17 @@ export const ALL_PERMISSION_RESOURCES: PermissionResource[] = [
 
 export const ALL_PERMISSION_ROLES: PermissionRole[] = ['staff', 'driver'];
 
+/**
+ * org_settings key recording that this fleet saved its matrix on the current
+ * Permissions page (value: MATRIX_VERSION). See lib/permissions.ts for why
+ * older rows aren't enforced outside LEGACY_ENFORCED_RESOURCES.
+ */
+export const MATRIX_VERSION_KEY = 'permissions.matrix_version';
+export const MATRIX_VERSION = 2;
+
+/** Areas whose saved rows were already enforced before matrix version 2. */
+export const LEGACY_ENFORCED_RESOURCES: ReadonlySet<string> = new Set(['reminders']);
+
 const NO_ACCESS: ResourcePermissions = {
   can_view: false,
   can_create: false,
