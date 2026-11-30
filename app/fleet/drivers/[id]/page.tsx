@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { requireRole } from '@/lib/auth/session';
-import { createClient } from '@/lib/supabase/server';
+import { createAdminClient, createClient } from '@/lib/supabase/server';
 import FleetShell from '@/components/fleet/FleetShell';
 import DriverProfile from '@/components/admin/DriverProfile';
 
@@ -56,6 +56,20 @@ export default async function DriverDetailPage({ params }: PageProps) {
     .select('id, registration_number, make, model, assigned_driver_id')
     .order('registration_number');
 
+  // No login yet (e.g. imported from Bolt): prefill the driver-app invite with
+  // the email Bolt has for them. Service role — bolt_* tables have no browser
+  // access — and still scoped to this fleet.
+  let suggestedEmail: string | null = null;
+  if (isAdmin && !driver.user_id) {
+    const { data: bolt } = await createAdminClient()
+      .from('bolt_drivers')
+      .select('email')
+      .eq('organization_id', user.organization_id)
+      .eq('driver_id', id)
+      .maybeSingle();
+    suggestedEmail = (bolt as { email: string | null } | null)?.email ?? null;
+  }
+
   return (
     <FleetShell user={user} title={driver.full_name}>
       <DriverProfile
@@ -65,6 +79,7 @@ export default async function DriverDetailPage({ params }: PageProps) {
         recentShifts={recentShifts || []}
         isAdmin={isAdmin}
         alsoStaff={alsoStaff}
+        suggestedEmail={suggestedEmail}
       />
     </FleetShell>
   );

@@ -66,6 +66,8 @@ interface DriverProfileProps {
   recentShifts: ShiftRecord[];
   isAdmin: boolean;
   alsoStaff?: boolean;
+  /** For a driver with no login yet: an email we already know for them (e.g. from Bolt), to prefill the invite. */
+  suggestedEmail?: string | null;
 }
 
 /* ─── SVG Icons ─── */
@@ -293,7 +295,7 @@ function StatCard({ icon, label, value, sub, accent }: {
 /* ═══════════════════════════════════════════════════════════════════════════
    Main Component
    ═══════════════════════════════════════════════════════════════════════════ */
-export default function DriverProfile({ driver: initialDriver, vehicles, documents: initialDocuments, recentShifts, isAdmin, alsoStaff: initialAlsoStaff }: DriverProfileProps) {
+export default function DriverProfile({ driver: initialDriver, vehicles, documents: initialDocuments, recentShifts, isAdmin, alsoStaff: initialAlsoStaff, suggestedEmail }: DriverProfileProps) {
   const router = useRouter();
   const warnDays = useFleetSetting('documents.expiry_warning_days');
   const [driver, setDriver] = useState(initialDriver);
@@ -305,6 +307,10 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [resettingPassword, setResettingPassword] = useState(false);
+  // Driver-app invite for a driver with no login (e.g. imported from Bolt).
+  const [inviteEmail, setInviteEmail] = useState(suggestedEmail ?? '');
+  const [inviting, setInviting] = useState(false);
+  const [invitePending, setInvitePending] = useState<string | null>(null);
 
   /* Vehicle assignment state */
   const [assignedVehicleIds, setAssignedVehicleIds] = useState<string[]>(() =>
@@ -451,6 +457,40 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
       showMessage('error', err instanceof Error ? err.message : 'Failed');
     } finally {
       setResettingPassword(false);
+    }
+  };
+
+  /* ── Invite a driver with no login to the driver app ── */
+  const handleInvite = async () => {
+    const email = inviteEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      showMessage('error', 'Enter the driver’s email address.');
+      return;
+    }
+    setInviting(true);
+    try {
+      const res = await fetch('/api/members/invite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, full_name: driver.full_name, role: 'driver', driver_id: driver.id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showMessage('error', data.error || 'Could not send the invite. Please try again.');
+        return;
+      }
+      if (data?.data?.pending) {
+        // They already have a Rovora account: they're linked to this driver when they accept.
+        setInvitePending(email);
+        return;
+      }
+      const uid: string | undefined = data?.data?.userId;
+      if (uid) setDriver((d) => ({ ...d, user_id: uid, users: { id: uid, email } }));
+      showMessage('success', `Invite sent to ${email} — they’ll get an email to set their password and sign in to the driver app.`);
+    } catch {
+      showMessage('error', 'Could not send the invite. Please try again.');
+    } finally {
+      setInviting(false);
     }
   };
 
@@ -778,6 +818,50 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
           />
         </div>
       </div>
+
+      {/* ── Driver app login (none yet — e.g. imported from Bolt) ── */}
+      {isAdmin && !driver.user_id && !initialDriver.archived_at && (
+        <div className={styles.section}>
+          <div className={styles.sectionHeader}>
+            <div className={`${styles.sectionIcon} ${styles.sectionIconGreen}`}><FleetIcon name="phone" size={16} /></div>
+            <h3 className={styles.sectionTitle}>Invite to the Driver App</h3>
+          </div>
+          <div className={styles.sectionBody}>
+            {invitePending ? (
+              <p className={styles.passwordHint}>
+                {invitePending} already has a Rovora account, so we’ve sent them an invitation to join your fleet. Their login is
+                linked to this driver as soon as they accept.
+              </p>
+            ) : (
+              <>
+                <p className={styles.passwordHint}>
+                  This driver doesn’t have a login yet, so they can’t use the driver app. Send an invite and they’ll get an email to
+                  set their password — their shifts, roster and earnings will be waiting for them.
+                </p>
+                <div className={styles.passwordGrid}>
+                  <input
+                    type="email"
+                    placeholder="Driver’s email address"
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                    className={styles.passwordInput}
+                    autoComplete="off"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleInvite}
+                    disabled={inviting || !inviteEmail.trim()}
+                    className="btn btn-primary"
+                    style={{ alignSelf: 'flex-start', fontSize: 13, padding: '8px 20px' }}
+                  >
+                    {inviting ? 'Sending…' : 'Send invite'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ── Staff Access ── */}
       {isAdmin && driver.user_id && (

@@ -90,14 +90,14 @@ export default function FleetDashboard({
       {isAdmin && financialSeries.length > 0 && (
         <div className="split-main-side" style={{ display: 'grid', gridTemplateColumns: '1fr 420px', gap: 16, marginBottom: 16 }}>
           <EarningsPanel data={financialSeries} totals={totals} />
-          <ExpiringDocsCard docs={expiringDocs} />
+          <ExpiringDocsCard docs={expiringDocs} isAdmin={isAdmin} />
         </div>
       )}
 
       <div className="grid-3" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 16, marginBottom: 16 }}>
         <FleetStatusCard stats={stats} />
         <RecentShiftsCard shifts={recentShifts} />
-        {(!isAdmin || financialSeries.length === 0) ? <ExpiringDocsCard docs={expiringDocs} /> : <QuickActionsCard isAdmin={isAdmin} />}
+        {(!isAdmin || financialSeries.length === 0) ? <ExpiringDocsCard docs={expiringDocs} isAdmin={isAdmin} /> : <QuickActionsCard isAdmin={isAdmin} />}
       </div>
 
       {isAdmin && financialSeries.length > 0 && (
@@ -381,7 +381,7 @@ function RecentShiftsCard({ shifts }: { shifts: RecentShift[] }) {
 }
 
 /* ───────────────────────── Expiring docs ───────────────────────── */
-function ExpiringDocsCard({ docs }: { docs: ExpiringDoc[] }) {
+function ExpiringDocsCard({ docs, isAdmin }: { docs: ExpiringDoc[]; isAdmin: boolean }) {
   // Settings → Documents.
   const warnDays = useFleetSetting('documents.expiry_warning_days');
   const urgentDays = Math.min(useFleetSetting('documents.urgent_days'), warnDays);
@@ -419,7 +419,7 @@ function ExpiringDocsCard({ docs }: { docs: ExpiringDoc[] }) {
                   <span className="mono" style={{ fontSize: 11, padding: '2px 7px', borderRadius: 4, background: s.soft, color: s.color }}>
                     {d.daysLeft < 0 ? `${Math.abs(d.daysLeft)}d overdue` : `${d.daysLeft}d`}
                   </span>
-                  <Link href={d.href} style={st.miniBtn} className="fleetHover">Renew</Link>
+                  <Link href={d.href} style={st.miniBtn} className="fleetHover">{isAdmin ? 'Renew' : 'View'}</Link>
                 </div>
               </div>
             );
@@ -456,8 +456,8 @@ function QuickActionsCard({ isAdmin = false }: { isAdmin?: boolean }) {
     // First, because it is the one people reach for on the go: a €20 car wash
     // goes into the books now, not at the end of the week.
     { label: 'Add expense', href: '/fleet/earnings?add=expense', icon: 'euro', module: 'bookkeeping', adminOnly: true },
-    { label: 'Add driver', href: '/fleet/drivers/new', icon: 'driver' },
-    { label: 'Add vehicle', href: '/fleet/vehicles/new', icon: 'vehicle' },
+    { label: 'Add driver', href: '/fleet/drivers/new', icon: 'driver', adminOnly: true },
+    { label: 'Add vehicle', href: '/fleet/vehicles/new', icon: 'vehicle', adminOnly: true },
     { label: 'Manage rosters', href: '/fleet/rosters', icon: 'roster', module: 'rostering' },
     { label: 'View shifts', href: '/fleet/shifts', icon: 'shift', module: 'rostering' },
   ].filter((a) => (!a.module || enabledModules.has(a.module)) && (!a.adminOnly || isAdmin));

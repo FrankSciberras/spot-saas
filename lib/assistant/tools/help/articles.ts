@@ -41,7 +41,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     keywords: ['invite', 'login', 'log in', 'password', 'driver app', 'access', 'sign in', 'account', 'reset password', 'app access', 'cannot log in', 'can not log in', 'forgot password', 'locked out'],
     href: '/fleet/drivers',
     adminOnly: true,
-    body: 'A driver gets a login when you add them: Operations → Drivers → "Add driver" → "Invite New Driver", enter their email and "Create Driver". Rovora emails them an invite to set their own password. If that email already has a Rovora account they get an invitation instead and join once they accept — see "Invitations" on the Drivers page ("Cancel" withdraws it). For a driver who already has a login, an admin can set a new password on their page under "Account Security" → "Reset Password".',
+    body: 'A driver gets a login when you add them: Operations → Drivers → "Add driver" → "Invite New Driver", enter their email and "Create Driver". Rovora emails them an invite to set their own password. If that email already has a Rovora account they get an invitation instead and join once they accept — see "Invitations" on the Drivers page ("Cancel" withdraws it). A driver already in your list without a login (e.g. imported from Bolt): open their page and use "Invite to the Driver App" → "Send invite". For a driver who already has a login, an admin can set a new password under "Account Security" → "Reset Password".',
   },
   {
     id: 'archive-restore-driver',
@@ -86,7 +86,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     href: '/fleet/bolt',
     adminOnly: true,
     module: 'bolt',
-    body: 'On Financial → Bolt, "When someone new joins your Bolt fleet" decides what happens later: "Ask me first" (recommended) notifies admins and lists them under "New on Bolt" to "Add" or "Don’t add"; "Add them automatically" adds them within the hour; "Do nothing" leaves it to you. To take an import back, click "Undo this import" (or "Undo" by "Last import") within 24 hours. Imported drivers have no Rovora login yet.',
+    body: 'On Financial → Bolt, "When someone new joins your Bolt fleet" decides what happens later: "Ask me first" (recommended) notifies admins and lists them under "New on Bolt" to "Add" or "Don’t add"; "Add them automatically" adds them within the hour; "Do nothing" leaves it to you. To take an import back, click "Undo this import" (or "Undo" by "Last import") within 24 hours. Imported drivers have no Rovora login yet — invite each one from their page ("Invite to the Driver App").',
   },
   {
     id: 'bolt-rides-earnings',

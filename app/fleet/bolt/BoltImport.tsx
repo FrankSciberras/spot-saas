@@ -361,7 +361,7 @@ function ImportResult({
               </li>
             )}
             {result.driversAdded > 0 && (
-              <li>Imported drivers don&rsquo;t have a Rovora login yet. Invite them to the driver app from their page when you&rsquo;re ready.</li>
+              <li>Imported drivers don&rsquo;t have a Rovora login yet. When you&rsquo;re ready, open a driver and use &ldquo;Invite to the Driver App&rdquo; on their page.</li>
             )}
           </ul>
         </div>

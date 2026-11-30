@@ -37,8 +37,9 @@ interface NewAction {
 const NEW_ACTIONS: NewAction[] = [
   { label: 'expense', hint: 'Book a cost the day it happens', icon: 'euro', href: '/fleet/earnings?add=expense', adminOnly: true, module: 'bookkeeping' },
   { label: 'income', hint: 'Record a payout or payment received', icon: 'arrow-up', href: '/fleet/earnings?add=income', adminOnly: true, module: 'bookkeeping' },
-  { label: 'driver', hint: 'Add a driver & their documents', icon: 'driver', href: '/fleet/drivers/new' },
-  { label: 'vehicle', hint: 'Register a car to the fleet', icon: 'vehicle', href: '/fleet/vehicles/new' },
+  // Adding drivers and vehicles is admin-only (the /new pages require admin).
+  { label: 'driver', hint: 'Add a driver & their documents', icon: 'driver', href: '/fleet/drivers/new', adminOnly: true },
+  { label: 'vehicle', hint: 'Register a car to the fleet', icon: 'vehicle', href: '/fleet/vehicles/new', adminOnly: true },
   { label: 'roster', hint: 'Plan a new weekly schedule', icon: 'roster', href: '/fleet/rosters/new', module: 'rostering' },
   { label: 'service', hint: 'Log a service or repair', icon: 'wrench', href: '/fleet/services/new', module: 'maintenance' },
   { label: 'staff member', hint: 'Invite an operations user', icon: 'staff', href: '/fleet/staff/new', adminOnly: true },

@@ -149,6 +149,7 @@ async function DashboardContent({
 
   const daysUntil = (dateStr: string) => Math.ceil((new Date(dateStr).getTime() - now.getTime()) / 86_400_000);
 
+  // Admins go straight to the edit page to renew; staff can't edit, so they open the record.
   const expiringDocs: ExpiringDoc[] = [];
   for (const d of expiringDriverRows || []) {
     const items: [string, string | null][] = [
@@ -158,7 +159,7 @@ async function DashboardContent({
     ];
     for (const [doc, date] of items) {
       if (date && new Date(date) <= warnUntil) {
-        expiringDocs.push({ kind: 'driver', subject: d.full_name, doc, expires: date, daysLeft: daysUntil(date), href: `/fleet/drivers/${d.id}/edit` });
+        expiringDocs.push({ kind: 'driver', subject: d.full_name, doc, expires: date, daysLeft: daysUntil(date), href: isAdmin ? `/fleet/drivers/${d.id}/edit` : `/fleet/drivers/${d.id}` });
       }
     }
   }
@@ -170,7 +171,7 @@ async function DashboardContent({
     ];
     for (const [doc, date] of items) {
       if (date && new Date(date) <= warnUntil) {
-        expiringDocs.push({ kind: 'vehicle', subject, doc, expires: date, daysLeft: daysUntil(date), href: `/fleet/vehicles/${v.id}/edit` });
+        expiringDocs.push({ kind: 'vehicle', subject, doc, expires: date, daysLeft: daysUntil(date), href: isAdmin ? `/fleet/vehicles/${v.id}/edit` : `/fleet/vehicles/${v.id}` });
       }
     }
   }

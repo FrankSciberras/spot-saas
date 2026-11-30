@@ -36,8 +36,8 @@ export const QUICK_ACTIONS: readonly QuickAction[] = [
   { id: 'add-expense', label: 'Expense', title: 'Add an expense', hint: 'Book a cost the day it happens', icon: 'euro', href: '/fleet/earnings?add=expense', kind: 'add', adminOnly: true, module: 'bookkeeping' },
   { id: 'add-income', label: 'Income', title: 'Add income', hint: 'Record a payout or payment received', icon: 'arrow-up', href: '/fleet/earnings?add=income', kind: 'add', adminOnly: true, module: 'bookkeeping' },
   { id: 'new-roster', label: 'Roster', title: 'New roster', hint: 'Plan a new weekly schedule', icon: 'roster', href: '/fleet/rosters/new', kind: 'add', module: 'rostering' },
-  { id: 'new-driver', label: 'Driver', title: 'Add a driver', hint: 'A driver and their documents', icon: 'driver', href: '/fleet/drivers/new', kind: 'add' },
-  { id: 'new-vehicle', label: 'Vehicle', title: 'Add a vehicle', hint: 'Register a car to the fleet', icon: 'vehicle', href: '/fleet/vehicles/new', kind: 'add' },
+  { id: 'new-driver', label: 'Driver', title: 'Add a driver', hint: 'A driver and their documents', icon: 'driver', href: '/fleet/drivers/new', kind: 'add', adminOnly: true },
+  { id: 'new-vehicle', label: 'Vehicle', title: 'Add a vehicle', hint: 'Register a car to the fleet', icon: 'vehicle', href: '/fleet/vehicles/new', kind: 'add', adminOnly: true },
   { id: 'new-service', label: 'Service', title: 'Log a service', hint: 'A service or repair, with its cost', icon: 'wrench', href: '/fleet/services/new', kind: 'add', module: 'maintenance' },
   // ── Jump to a page ──
   { id: 'settlements', label: 'Balances', title: 'Driver balances', hint: 'This week’s settlements and what each driver is owed', icon: 'settle', href: '/fleet/settlements', kind: 'open', adminOnly: true, module: 'settlements' },
