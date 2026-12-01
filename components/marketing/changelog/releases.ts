@@ -78,6 +78,16 @@ export const RELEASES: Release[] = [
         area: 'Notifications',
         text: 'Deleting a notification that went to everyone (like “Roster published”) now only removes it from your own list. Before, it disappeared for the whole fleet.',
       },
+      {
+        tag: 'fixed',
+        area: 'Staff',
+        text: 'Staff whose role can’t add anything no longer get an empty “New” menu, and opening Reminders without access now says why instead of quietly going back to the dashboard.',
+      },
+      {
+        tag: 'fixed',
+        area: 'Platform',
+        text: 'On phones, a grey shadow no longer shows down the left edge of the screen while the menu is closed.',
+      },
     ],
   },
   {
