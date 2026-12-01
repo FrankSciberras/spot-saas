@@ -5,8 +5,7 @@ import { createAdminClient } from '@/lib/supabase/server';
 import FleetShell from '@/components/fleet/FleetShell';
 import FleetPageSkeleton from '@/components/fleet/FleetPageSkeleton';
 import RemindersManager from '@/components/admin/RemindersManager';
-import { getResourcePermissionsForUser } from '@/lib/permissions';
-import { redirect } from 'next/navigation';
+import { getResourcePermissionsForUser, requirePermission } from '@/lib/permissions';
 
 type FleetUser = Awaited<ReturnType<typeof requireRole>>;
 type ReminderPerms = Awaited<ReturnType<typeof getResourcePermissionsForUser>>;
@@ -14,11 +13,9 @@ type ReminderPerms = Awaited<ReturnType<typeof getResourcePermissionsForUser>>;
 export default async function RemindersPage() {
   const user = await requireRole(['admin', 'staff']);
   await requireModule(user.organization_id, 'reminders');
+  // Same guard as every other area: home, with a note saying why.
+  await requirePermission(user, 'reminders', 'view');
   const permissions = await getResourcePermissionsForUser(user, 'reminders');
-
-  if (!permissions.can_view) {
-    redirect('/fleet');
-  }
 
   return (
     <FleetShell user={user} title="Reminders">

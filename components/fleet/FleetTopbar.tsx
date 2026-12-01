@@ -142,7 +142,8 @@ export default function FleetTopbar({ title, onMenuClick, isAdmin = false, varia
         <FleetNotifications variant={variant} isMobile={isMobile} />
         {variant === 'fleet' && <AskAiButton />}
 
-        {variant === 'fleet' && (
+        {/* Hidden when this person's role can't add anything (Admin → Permissions) — an empty menu helps no one. */}
+        {variant === 'fleet' && actions.length > 0 && (
         <>
         <div style={{ width: 1, height: 20, background: 'var(--line-2)', margin: '0 4px' }} className="hide-mobile" />
 

@@ -66,8 +66,8 @@ export const POPUP_LIMITS = {
   page: 120,
 } as const;
 
-/** Never show a pop-up here — sign-in, auth plumbing, unsubscribe links. */
-const NEVER_ON = /^\/(login|auth|offline|unsubscribe)(\/|$)/;
+/** Never show a pop-up here — sign-in, auth plumbing, unsubscribe links, the post-sign-up loader. */
+const NEVER_ON = /^\/(login|auth|offline|unsubscribe|thank-you)(\/|$)/;
 
 /** Viewport width (px) below which a visitor counts as on a phone. */
 export const MOBILE_MAX_WIDTH = 767;

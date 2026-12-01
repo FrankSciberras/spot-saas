@@ -11,10 +11,13 @@ import styles from './thank-you.module.css';
  * the visitor has clicked "Allow". In GTM, trigger on Page Path equals
  * /thank-you/welcome (new free fleet) or /thank-you/subscribed (paid).
  *
+ * /thank-you/welcome no longer uses this card: it shows the sign-up's own
+ * "Setting up…" loader over the dashboard preview (welcome/WelcomeHandoff.tsx).
+ *
  * The pause before forwarding gives GTM time to fire its tags. It's a full
  * page load into the app, so Google's tags are gone again once we arrive.
  */
-const FORWARD_AFTER_MS = 2500;
+export const FORWARD_AFTER_MS = 2500;
 
 export default function ThankYou({
   heading,

@@ -6,7 +6,9 @@ import { promoHeadline, type TrialCopy } from '@/lib/billing/trial-offer';
 import { rovoraFontVars } from '@/lib/rovoraFonts';
 import { HEARD_ABOUT_OPTIONS, RIDE_PLATFORM_OPTIONS, type RidePlatform } from '@/lib/analytics/constants';
 import { ONBOARDING_PROGRESS_PATH } from '@/lib/analytics/signup-funnel';
+import { DEFAULT_FLEET_NAME, HANDOFF_NAME_KEY } from '@/lib/onboarding';
 import DashboardPreview from './DashboardPreview';
+import SettingUp from './SettingUp';
 import styles from './onboarding.module.css';
 
 /**
@@ -44,6 +46,11 @@ function reportOpened() {
  *
  * The card sits over a dimmed preview of that dashboard (DashboardPreview), with
  * the fleet name filling in as it's typed — the last step before the app.
+ *
+ * Even the name can wait: "Skip for now" creates the fleet as "Default Fleet",
+ * renamed any time in Settings → General (the dashboard checklist reminds them).
+ * Once submitted, the card turns into the "Setting up…" loader (SettingUp),
+ * which /thank-you/welcome carries on showing until the dashboard opens.
  */
 export default function OnboardingForm({ trial }: { trial: TrialCopy }) {
   const promo = promoHeadline(trial);
@@ -61,10 +68,32 @@ export default function OnboardingForm({ trial }: { trial: TrialCopy }) {
     });
   const [error, setError] = useState('');
   const [isPending, startTransition] = useTransition();
+  // The name being created — what was typed, or DEFAULT_FLEET_NAME after "Skip for now".
+  const [creating, setCreating] = useState('');
 
   useEffect(() => {
     reportOpened();
   }, []);
+
+  const create = (fleetName: string) => {
+    setError('');
+    setCreating(fleetName);
+    // For the hand-off screen (/thank-you/welcome), which shows the name while it loads.
+    try {
+      sessionStorage.setItem(HANDOFF_NAME_KEY, fleetName);
+    } catch {
+      /* private mode: the hand-off just says "Your fleet" */
+    }
+    startTransition(async () => {
+      // On success the action redirects (via /thank-you/welcome) into the app;
+      // only an error comes back.
+      const result = await completeOnboardingAction(fleetName, 'trial', [], heardAbout || null, platforms);
+      if (result && 'error' in result && result.error) {
+        setError(result.error);
+        setCreating('');
+      }
+    });
+  };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,21 +101,19 @@ export default function OnboardingForm({ trial }: { trial: TrialCopy }) {
       setError('Please enter a name for your fleet.');
       return;
     }
-    setError('');
-    startTransition(async () => {
-      // On success the action redirects into the app; only an error comes back.
-      const result = await completeOnboardingAction(name, 'trial', [], heardAbout || null, platforms);
-      if (result && 'error' in result && result.error) setError(result.error);
-    });
+    create(name.trim());
   };
 
   return (
     <div className={`${styles.page} ${rovoraFontVars}`}>
       {/* The dashboard they're about to land in, dimmed behind the card. */}
-      <DashboardPreview fleetName={name} />
+      <DashboardPreview fleetName={creating || name} />
       <div className={styles.scrim} aria-hidden />
 
       <div className={styles.stage}>
+        {creating ? (
+          <SettingUp phase="creating" fleetName={creating} />
+        ) : (
         <div className={styles.inner} role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
           <div className={styles.head}>
             <div className={styles.brand}>
@@ -164,15 +191,15 @@ export default function OnboardingForm({ trial }: { trial: TrialCopy }) {
               style={{ marginTop: 22 }}
               disabled={isPending || !name.trim()}
             >
-              {isPending ? (
-                <>
-                  <span className={styles.spinner} />
-                  Creating your fleet…
-                </>
-              ) : (
-                'Create my fleet'
-              )}
+              Create my fleet
             </button>
+
+            <div className={styles.skipRow}>
+              <button type="button" className={styles.skipBtn} onClick={() => create(DEFAULT_FLEET_NAME)} disabled={isPending}>
+                Skip for now
+              </button>
+              <span className={styles.skipHint}>We’ll call it “{DEFAULT_FLEET_NAME}” — rename it any time in Settings.</span>
+            </div>
 
             <ul className={styles.perks}>
               <li>Every feature switched on — turn tools off any time from Integrations</li>
@@ -185,6 +212,7 @@ export default function OnboardingForm({ trial }: { trial: TrialCopy }) {
             Want us to set it up with you? <a href="/contact?topic=onboarding#form">Book a 15-minute walkthrough</a>
           </p>
         </div>
+        )}
       </div>
     </div>
   );

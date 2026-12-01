@@ -1,0 +1,264 @@
+/* WelcomeTourModal — the welcome video pop-up. Colours are the fleet theme's
+   tokens (the dialog sits inside .fleetTheme), so it follows light and dark. */
+
+.dialog {
+  /* The global reset zeroes margins, which un-centres a modal <dialog>. */
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+  width: min(760px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: 18px;
+  background: var(--bg-1);
+  color: var(--text-1);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.4);
+  overflow: auto;
+}
+
+.dialog[open] {
+  animation: rise 0.22s ease;
+}
+
+.dialog::backdrop {
+  background: rgba(10, 12, 17, 0.55);
+  backdrop-filter: blur(2px);
+}
+
+.card {
+  position: relative;
+  padding: 26px 26px 20px;
+}
+
+.x {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.x:hover {
+  background: var(--bg-2);
+  color: var(--text-1);
+}
+
+.head {
+  padding-right: 32px;
+  margin-bottom: 16px;
+}
+
+.eyebrow {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.title {
+  margin: 0 0 6px;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.sub {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+/* ── The video ── */
+.stage {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #0a0c11;
+  border: 1px solid var(--line-1);
+}
+
+.poster {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.poster img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.playBtn {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: #1a8f5a;
+  color: #fff;
+  box-shadow: 0 10px 30px rgba(26, 143, 90, 0.45);
+  transform: translate(-50%, -50%);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.playBtn svg {
+  width: 26px;
+  height: 26px;
+  margin-left: 3px;
+}
+
+.poster:hover .playBtn,
+.poster:focus-visible .playBtn {
+  background: #14784a;
+  transform: translate(-50%, -50%) scale(1.06);
+}
+
+.length {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(10, 12, 17, 0.75);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #0a0c11;
+}
+
+.endCard {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: rgba(10, 12, 17, 0.72);
+  backdrop-filter: blur(3px);
+}
+
+.endTitle {
+  font-size: 20px;
+  font-weight: 650;
+  color: #fff;
+}
+
+.endActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* ── Below the video ── */
+.note {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-1);
+}
+
+.note a {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.foot :global(.btn) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.guided {
+  margin-left: auto;
+  padding: 6px 4px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.guided:hover {
+  color: var(--text-1);
+}
+
+@media (max-width: 600px) {
+  .card {
+    padding: 22px 16px 16px;
+  }
+
+  .title {
+    font-size: 19px;
+  }
+
+  .foot :global(.btn) {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .guided {
+    width: 100%;
+    margin-left: 0;
+    text-align: center;
+  }
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog[open] {
+    animation: none;
+  }
+}

@@ -404,7 +404,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     href: '/fleet/settings',
     perm: ['settings', 'edit'],
     adminOnly: true,
-    body: 'Admins go to Settings → General → Fleet details. Change "Fleet name" (shown across the dashboard and driver app), and optionally the legal name and VAT number printed on settlement PDFs, plus the office email, phone, website and address shown to drivers. Click "Save fleet details". Your sign-in address doesn\'t change.',
+    body: 'Admins go to Settings → General → Fleet details. Change "Fleet name" (shown across the dashboard and driver app), and optionally the legal name and VAT number printed on settlement PDFs, plus the office email, phone, website and address shown to drivers. Click "Save fleet details". Your sign-in address doesn\'t change. A fleet whose owner pressed "Skip for now" at sign-up is called "Default Fleet" until renamed here — the dashboard checklist shows "Give your fleet a name" until then.',
   },
   {
     id: 'branding',
@@ -470,11 +470,11 @@ export const HELP_ARTICLES: HelpArticle[] = [
   },
   {
     id: 'replay-tour',
-    title: 'Replay the dashboard tour',
-    keywords: ['tour', 'help', 'walkthrough', 'guide', 'tutorial', 'help and tour'],
+    title: 'Watch the welcome video or replay the dashboard tour',
+    keywords: ['tour', 'help', 'walkthrough', 'guide', 'tutorial', 'help and tour', 'video', 'demo', 'how it works', 'welcome video'],
     href: '/fleet',
     adminOnly: false,
-    body: 'Click your avatar (top right) and choose "Help and tour" to replay the 1-minute dashboard tour at any time. New admins are offered it once ("New to Rovora?" → "Take the tour" or "Not now"). Close it with the ✕ ("Skip tour").',
+    body: 'Click your avatar (top right) and choose "Help and tour". It opens the one-minute welcome video (the dashboard, adding drivers and cars, planning the roster and the driver app) — press "Watch the 1-minute tour". Under it, "Or click through a guided tour of the dashboard" steps through the real sidebar instead; close that with the ✕ ("Skip tour"). New admins are offered the video once, right after creating their fleet ("Skip for now" closes it).',
   },
   {
     id: 'command-palette',

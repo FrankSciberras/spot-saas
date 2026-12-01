@@ -36,6 +36,19 @@
   visibility: hidden;
 }
 
+/* Arriving from the sign-up hand-off (app/layout.tsx sets html[data-handoff]
+   before first paint): no splash, and the page behind it shows as if it were
+   rendered directly — display: contents drops the wrapper's box, and the
+   !important beats its inline "hidden". */
+:global(html[data-handoff]) .splash {
+  display: none;
+}
+
+:global(html[data-handoff]) .behind {
+  display: contents;
+  visibility: visible !important;
+}
+
 .content {
   display: flex;
   flex-direction: column;

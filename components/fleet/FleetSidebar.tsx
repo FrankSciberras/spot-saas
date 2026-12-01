@@ -398,7 +398,8 @@ export default function FleetSidebar({
         {open && <div style={s.scrim} onClick={onClose} />}
         <aside
           className="fleetDrawer"
-          style={{ ...s.sidebar, ...s.sidebarMobile, transform: open ? 'translateX(0)' : 'translateX(-100%)' }}
+          // The shadow only while open — parked off-screen it bled a grey band down the left edge.
+          style={{ ...s.sidebar, ...s.sidebarMobile, transform: open ? 'translateX(0)' : 'translateX(-100%)', boxShadow: open ? s.sidebarMobile.boxShadow : 'none' }}
           aria-hidden={!open}
         >
           {body}
@@ -469,7 +470,7 @@ const s: Record<string, CSSProperties> = {
     // Full-screen on an iPhone the drawer starts behind the status bar.
     paddingTop: 'env(safe-area-inset-top, 0px)',
     zIndex: 50,
-    transition: 'transform 220ms cubic-bezier(.4,.0,.2,1)',
+    transition: 'transform 220ms cubic-bezier(.4,.0,.2,1), box-shadow 220ms ease',
     boxShadow: '8px 0 32px rgba(0,0,0,0.3)',
     background: 'var(--bg-1)',
   },

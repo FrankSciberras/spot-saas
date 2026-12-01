@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import ThankYou from '../ThankYou';
+import WelcomeHandoff from './WelcomeHandoff';
 
 export const metadata: Metadata = {
   title: 'Welcome to Rovora',
@@ -7,7 +7,10 @@ export const metadata: Metadata = {
 };
 
 /**
- * Landing stop after a new fleet is created on the free plan (from /onboarding).
+ * Landing stop after a new fleet is created on the free plan (from /onboarding),
+ * kept so Google Tag Manager can count the sign-up (see ../ThankYou.tsx). The
+ * visitor sees it as the sign-up's loading card, not a page of its own
+ * (WelcomeHandoff), then lands on the dashboard.
  * `?next=bolt` (the fleet said it works with Bolt) forwards to the dashboard
  * with the Bolt import pop-up open, so connecting brings the whole fleet in
  * without leaving the dashboard.
@@ -19,22 +22,5 @@ export default async function WelcomeThankYouPage({
   searchParams: Promise<{ next?: string }>;
 }) {
   const { next } = await searchParams;
-
-  if (next === 'bolt') {
-    return (
-      <ThankYou
-        heading="Your fleet is ready"
-        sub="Next: connect your Bolt account and bring all your drivers and cars across in one go — no typing, no card needed."
-        next="/fleet?setup=bolt"
-      />
-    );
-  }
-
-  return (
-    <ThankYou
-      heading="Your fleet is ready"
-      sub="Welcome to Rovora. You can start adding drivers and vehicles straight away, no card needed."
-      next="/fleet"
-    />
-  );
+  return <WelcomeHandoff next={next === 'bolt' ? '/fleet?setup=bolt' : '/fleet'} />;
 }

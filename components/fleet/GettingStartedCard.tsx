@@ -14,6 +14,11 @@ export interface OnboardingState {
   /** Fleet has created at least one settlement. */
   hasSettlement: boolean;
   /**
+   * false = the owner skipped naming the fleet at sign-up and it's still
+   * "Default Fleet": adds a "Give your fleet a name" step (gone once renamed).
+   */
+  hasName?: boolean;
+  /**
    * An empty fleet that works with Bolt (or hasn't said): 'offer' = not
    * connected yet, 'finish' = connected but the drivers & cars aren't in yet.
    * Shown above the steps — one import instead of typing everyone in.
@@ -21,7 +26,7 @@ export interface OnboardingState {
   boltImport?: 'offer' | 'finish' | null;
 }
 
-type StepKey = 'hasDrivers' | 'hasVehicles' | 'hasPay' | 'hasSettlement';
+type StepKey = 'hasName' | 'hasDrivers' | 'hasVehicles' | 'hasPay' | 'hasSettlement';
 
 const DISMISS_KEY = 'rovora-getting-started-dismissed';
 
@@ -33,9 +38,12 @@ interface Step {
   cta: string;
   /** Only shown when the fleet has this module on (undefined = always shown). */
   module?: string;
+  /** Only shown while this is false (not merely missing) in the state. */
+  onlyWhenFalse?: boolean;
 }
 
 const STEPS: Step[] = [
+  { key: 'hasName', label: 'Give your fleet a name', hint: 'It’s called “Default Fleet” for now', href: '/fleet/settings?tab=general', cta: 'Rename', onlyWhenFalse: true },
   { key: 'hasDrivers', label: 'Add your first driver', hint: 'Invite the people who drive for you', href: '/fleet/drivers/new', cta: 'Add driver' },
   { key: 'hasVehicles', label: 'Add your first vehicle', hint: 'Register a car in your fleet', href: '/fleet/vehicles/new', cta: 'Add vehicle' },
   { key: 'hasPay', label: 'Set up how you pay drivers', hint: 'A 2-minute guided interview', href: '/fleet/settlements/setup', cta: 'Set up pay', module: 'settlements' },
@@ -68,7 +76,9 @@ export default function GettingStartedCard({
   }, []);
 
   // Hide steps for modules the fleet has switched off (e.g. settlements pay setup).
-  const steps = STEPS.filter((s) => !s.module || enabledModules.has(s.module));
+  const steps = STEPS.filter(
+    (s) => (!s.module || enabledModules.has(s.module)) && (!s.onlyWhenFalse || state[s.key] === false),
+  );
   const done = steps.filter((s) => state[s.key]).length;
   const allDone = done === steps.length;
 

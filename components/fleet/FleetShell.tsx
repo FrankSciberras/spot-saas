@@ -117,7 +117,7 @@ export default function FleetShell({ user, title, children, variant = 'fleet' }:
           re-openable from the account menu after it's been dismissed. */}
       <InstallPrompt />
       {variant === 'fleet' && (
-        <FleetTour userId={user?.id} role={user?.role} tourCompleted={user?.fleet_tour_completed} />
+        <FleetTour userId={user?.id} role={user?.role} tourCompleted={user?.fleet_tour_completed} fleetName={user?.organization_name} />
       )}
     </div>
   );
