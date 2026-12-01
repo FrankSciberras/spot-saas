@@ -6,6 +6,8 @@ import { usePathname } from 'next/navigation';
 import FleetIcon from './FleetIcon';
 import { markFleetTourCompletedAction } from '@/lib/actions/fleet-tour';
 import { SETUP_DIALOG_CLOSED_EVENT, SETUP_DIALOG_FLAG } from './setupDialogSignals';
+import WelcomeTourModal from './WelcomeTourModal';
+import { DEFAULT_FLEET_NAME } from '@/lib/onboarding';
 
 interface TourStep {
   target?: string;
@@ -73,15 +75,21 @@ interface Props {
   /** True once the user has already seen the tour (persisted server-side).
    *  When true the tour never auto-opens again — only the manual replay button. */
   tourCompleted?: boolean;
+  /** The active fleet's name, for the welcome pop-up. */
+  fleetName?: string;
 }
 
-export default function FleetTour({ userId, role, tourCompleted }: Props) {
+export default function FleetTour({ userId, role, tourCompleted, fleetName }: Props) {
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
-  // The small "take a tour?" offer a new operator sees on the dashboard. The
-  // tour itself no longer opens on its own: it used to cover the getting-started
-  // checklist (and the Bolt import) on the very first visit.
+  // The welcome pop-up a new admin sees on the dashboard straight after
+  // creating the fleet: the one-minute video tour, or the click-through one
+  // below, or neither. Nothing starts on its own — the click-through tour used
+  // to cover the getting-started checklist (and the Bolt import) on the very
+  // first visit.
   const [offer, setOffer] = useState(false);
+  // The same pop-up opened from "Help and tour" in the account menu.
+  const [help, setHelp] = useState(false);
   const [i, setI] = useState(0);
   const [rect, setRect] = useState<DOMRect | null>(null);
   const pathname = usePathname();
@@ -181,16 +189,23 @@ export default function FleetTour({ userId, role, tourCompleted }: Props) {
     setI(0);
   }, [userId]);
 
-  // Manual replay: triggered by "Help and tour" in the account menu (FleetAccountMenu).
+  const startGuided = useCallback(() => {
+    setHelp(false);
+    setI(0);
+    setOpen(true);
+  }, []);
+
+  // "Help and tour" in the account menu (FleetAccountMenu): the video, with the
+  // click-through tour one click away.
   useEffect(() => {
     const onStart = () => {
-      setOffer(false);
-      setI(0);
-      setOpen(true);
+      if (offer) return; // the welcome pop-up is already showing both
+      setOpen(false);
+      setHelp(true);
     };
     window.addEventListener('rovora:start-tour', onStart);
     return () => window.removeEventListener('rovora:start-tour', onStart);
-  }, []);
+  }, [offer]);
 
   if (!mounted) return null;
 
@@ -209,24 +224,15 @@ export default function FleetTour({ userId, role, tourCompleted }: Props) {
   return (
     <>
       {offer && !open && (
-        <div className="fleetTourOffer" role="dialog" aria-labelledby="fleet-tour-offer-title">
-          <span className="fleetTourOfferIcon" aria-hidden>
-            <FleetIcon name="sparkle" size={16} />
-          </span>
-          <div className="fleetTourOfferText">
-            <div className="fleetTourOfferTitle" id="fleet-tour-offer-title">New to Rovora?</div>
-            <div className="fleetTourOfferBody">Take a 1-minute tour of your dashboard.</div>
-            <div className="fleetTourOfferActions">
-              <button type="button" className="btn btn-sm btn-primary" onClick={() => settleOffer(true)}>
-                Take the tour
-              </button>
-              <button type="button" className="btn btn-sm btn-secondary" onClick={() => settleOffer(false)}>
-                Not now
-              </button>
-            </div>
-          </div>
-        </div>
+        <WelcomeTourModal
+          mode="welcome"
+          fleetName={fleetName}
+          unnamed={fleetName === DEFAULT_FLEET_NAME}
+          onClose={() => settleOffer(false)}
+          onGuidedTour={() => settleOffer(true)}
+        />
       )}
+      {help && !open && <WelcomeTourModal mode="help" onClose={() => setHelp(false)} onGuidedTour={startGuided} />}
       {open &&
         createPortal(
           <div className="fleetTheme" data-fleet-theme="dark" style={t.overlay}>

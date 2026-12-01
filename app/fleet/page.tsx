@@ -14,6 +14,7 @@ import { loadBoltConnection } from '@/lib/bolt/sync';
 import { loadImportPanel, type ImportPanelData } from '@/lib/bolt/import-panel';
 import { can } from '@/lib/permissions';
 import AccessDeniedNotice, { deniedArea } from '@/components/shared/AccessDeniedNotice';
+import { DEFAULT_FLEET_NAME } from '@/lib/onboarding';
 
 type FleetUser = Awaited<ReturnType<typeof requireRole>>;
 
@@ -288,6 +289,8 @@ async function DashboardContent({
         hasVehicles: totalVehicles > 0,
         hasPay: (presetProbe.count ?? 0) > 0,
         hasSettlement: (settlementProbe.count ?? 0) > 0,
+        // Skipped naming at sign-up and still "Default Fleet" → a "Give your fleet a name" step.
+        hasName: user.organization_name !== DEFAULT_FLEET_NAME,
         boltImport: bolt.stage,
       }
     : undefined;

@@ -8,6 +8,7 @@ import { ThemeProvider } from '@/components/shared/ThemeProvider';
 import SiteAnalytics from '@/components/analytics/SiteAnalytics';
 import SitePopups from '@/components/marketing/popups/SitePopups';
 import { figtree } from '@/lib/rovoraFonts';
+import { HANDOFF_ATTR, HANDOFF_FLAG_KEY } from '@/lib/onboarding';
 import { OG_IMAGE, OG_LOCALE } from '@/lib/seo';
 
 export const metadata: Metadata = {
@@ -94,7 +95,8 @@ export default function RootLayout({
     // minifier strips that prefix from globals.css (its browser targets don't
     // include iOS), so without this iPhones blew table text up to ~2× size.
     // An inline style is never rewritten by the minifier.
-    <html lang="en" style={{ WebkitTextSizeAdjust: '100%' }}>
+    // suppressHydrationWarning: the hand-off script below may add an attribute to <html> before React loads.
+    <html lang="en" style={{ WebkitTextSizeAdjust: '100%' }} suppressHydrationWarning>
       {/*
         The inline <head> style block that used to live here is gone. It defined
         a `.splash-fallback` class no component ever applied, and its
@@ -105,6 +107,14 @@ export default function RootLayout({
         the universal reset in globals.css.
       */}
       <body className={figtree.className}>
+        {/* Before first paint: arriving from the sign-up hand-off (/thank-you/welcome,
+            itself a loading screen), hide the boot splash with CSS so the dashboard
+            appears straight away instead of flashing green first. See SplashScreen. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{if(sessionStorage.getItem(${JSON.stringify(HANDOFF_FLAG_KEY)}))document.documentElement.setAttribute(${JSON.stringify(HANDOFF_ATTR)},'')}catch(e){}`,
+          }}
+        />
         <ThemeProvider>
           <ServiceWorkerRegistration />
           <SplashScreen>

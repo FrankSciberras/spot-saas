@@ -35,13 +35,38 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-welcome-video',
+    date: '2026-12-01',
+    dateHuman: 'December 2026',
+    title: 'A welcome video, and a sign-up you can skip straight through',
+    summary:
+      'New fleets can skip naming their fleet, go straight from sign-up to their dashboard, and watch a one-minute video of how Rovora works.',
+    highlight: true,
+    items: [
+      {
+        tag: 'new',
+        area: 'Onboarding',
+        text: 'A one-minute welcome video shows how Rovora works: the dashboard, adding drivers and cars, planning the roster and the driver app. It’s offered right after you create your fleet, and any time from “Help and tour” in your account menu.',
+      },
+      {
+        tag: 'improved',
+        area: 'Onboarding',
+        text: 'No name for your fleet yet? Press “Skip for now”. It starts as “Default Fleet” and you can rename it any time in Settings → General.',
+      },
+      {
+        tag: 'improved',
+        area: 'Onboarding',
+        text: 'Creating your fleet now goes straight to your dashboard with a short loading step, instead of a separate “Your fleet is ready” page in between.',
+      },
+    ],
+  },
+  {
     id: '2026-11-permissions',
     date: '2026-11-30',
     dateHuman: 'November 2026',
     title: 'Permissions that do what they say, and app invites for drivers without a login',
     summary:
       'Admin → Permissions now decides what your staff and drivers can see and do, everywhere in Rovora. Nothing changes until you change it: everyone keeps the access they have today.',
-    highlight: true,
     items: [
       {
         tag: 'improved',
