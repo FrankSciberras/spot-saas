@@ -14,6 +14,8 @@ import type { PermissionAction } from '@/lib/permissions-config';
 import { useFleetSetting } from './FleetSettingsProvider';
 import { EarningsLineChart, ProfitDonut, ExpenseBars, Sparkline, UtilRing, type EarningsDatum, type ExpenseDatum } from './FleetCharts';
 import { useMoney } from '@/components/fleet/FleetSettingsProvider';
+import LiveNowCard from './LiveNowCard';
+import { useLiveFleet, type LiveFleet, type LiveFleetInit } from './useLiveFleet';
 
 export interface DashStats {
   activeDrivers: number;
@@ -57,6 +59,8 @@ interface FleetDashboardProps {
   boltImportPanel?: ImportPanelData | null;
   /** Open the "bring your fleet in from Bolt" pop-up straight away (a new Bolt fleet, just signed up). */
   openBoltSetup?: boolean;
+  /** Who's on shift / where / what's happening — seeds the Live now card. */
+  live: LiveFleetInit;
 }
 
 export default function FleetDashboard({
@@ -71,7 +75,10 @@ export default function FleetDashboard({
   onboarding,
   boltImportPanel = null,
   openBoltSetup = false,
+  live,
 }: FleetDashboardProps) {
+  const fleet = useLiveFleet(live);
+  const hasFinancials = isAdmin && financialSeries.length > 0;
   const boltStage = isAdmin ? onboarding?.boltImport ?? null : null;
   const [boltOpen, setBoltOpen] = useState(openBoltSetup && boltStage !== null);
   const closeBolt = useCallback(() => setBoltOpen(false), []);
@@ -88,26 +95,33 @@ export default function FleetDashboard({
       {isAdmin && onboarding && <GettingStartedCard state={onboarding} onOpenBolt={() => setBoltOpen(true)} />}
       {boltOpen && <BoltSetupDialog stage={boltStage} importPanel={boltImportPanel} onClose={closeBolt} />}
 
-      <HeroStrip userName={userName} stats={stats} totals={totals} financialSeries={financialSeries} isAdmin={isAdmin} />
+      <HeroStrip userName={userName} stats={stats} totals={totals} financialSeries={financialSeries} isAdmin={isAdmin} fleet={fleet} />
 
-      {isAdmin && financialSeries.length > 0 && (
-        <div className="split-main-side" style={{ display: 'grid', gridTemplateColumns: '1fr 420px', gap: 16, marginBottom: 16 }}>
-          <EarningsPanel data={financialSeries} totals={totals} />
-          <ExpiringDocsCard docs={expiringDocs} isAdmin={isAdmin} />
-        </div>
-      )}
+      {/* Live now sits beside Earnings; with no books yet it leads the row itself. */}
+      <div className="split-main-side" style={{ display: 'grid', gridTemplateColumns: '1fr 420px', gap: 16, marginBottom: 16 }}>
+        {hasFinancials ? (
+          <>
+            <EarningsPanel data={financialSeries} totals={totals} />
+            <LiveNowCard live={fleet} totalVehicles={stats.totalVehicles} />
+          </>
+        ) : (
+          <>
+            <LiveNowCard live={fleet} totalVehicles={stats.totalVehicles} wide />
+            <ExpiringDocsCard docs={expiringDocs} isAdmin={isAdmin} />
+          </>
+        )}
+      </div>
 
       <div className="grid-3" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 16, marginBottom: 16 }}>
         <FleetStatusCard stats={stats} />
         <RecentShiftsCard shifts={recentShifts} />
-        {(!isAdmin || financialSeries.length === 0) ? <ExpiringDocsCard docs={expiringDocs} isAdmin={isAdmin} /> : <QuickActionsCard isAdmin={isAdmin} />}
+        {hasFinancials ? <ExpiringDocsCard docs={expiringDocs} isAdmin={isAdmin} /> : <QuickActionsCard isAdmin={isAdmin} />}
       </div>
 
-      {isAdmin && financialSeries.length > 0 && (
-        <div style={{ marginBottom: 24 }}>
-          {/* Quick actions already sits in the row above — it used to be
-              repeated here, next to the breakdown. */}
+      {hasFinancials && (
+        <div className="split-main-side" style={{ display: 'grid', gridTemplateColumns: '1fr 420px', gap: 16, marginBottom: 24 }}>
           <ExpenseBreakdownCard totals={totals} data={expenseBreakdown} />
+          <QuickActionsCard isAdmin={isAdmin} />
         </div>
       )}
     </>
@@ -121,12 +135,14 @@ function HeroStrip({
   totals,
   financialSeries,
   isAdmin,
+  fleet,
 }: {
   userName: string;
   stats: DashStats;
   totals: { income: number; expenses: number; profit: number };
   financialSeries: EarningsDatum[];
   isAdmin: boolean;
+  fleet: LiveFleet;
 }) {
   // Amounts in the fleet's currency (Settings → General → Money).
   const fmtEUR = useMoney();
@@ -135,6 +151,9 @@ function HeroStrip({
     const h = new Date().getHours();
     setGreeting(h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening');
   }, []);
+
+  const onShift = fleet.counts.onShift;
+  const onBolt = fleet.bolt ? fleet.bolt.onRide + fleet.bolt.waiting + fleet.bolt.onBreak : 0;
 
   const spark = financialSeries.slice(-8).map((s) => ({ v: s.income }));
   const lastIncome = financialSeries.at(-1)?.income ?? 0;
@@ -147,8 +166,12 @@ function HeroStrip({
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 13, color: 'var(--text-3)', marginBottom: 4 }}>{greeting}, {userName}.</div>
           <div className="hero-h1-mobile" style={{ fontSize: 24, fontWeight: 500, letterSpacing: '-0.02em' }}>
-            {stats.activeDrivers > 0 ? (
-              <>Your fleet is <span style={{ color: 'var(--pos)' }}>up and running</span> today.</>
+            {onShift > 0 ? (
+              <>Your fleet is <span style={{ color: 'var(--pos)' }}>up and running</span> — {onShift} on shift.</>
+            ) : onBolt > 0 ? (
+              <>{onBolt} {onBolt === 1 ? 'driver' : 'drivers'} <span style={{ color: 'var(--pos)' }}>online on Bolt</span> right now.</>
+            ) : stats.activeDrivers > 0 ? (
+              <>Nobody is on shift right now.</>
             ) : (
               <>No drivers active right now.</>
             )}
@@ -162,9 +185,9 @@ function HeroStrip({
           value={`${stats.activeDrivers}`}
           suffix={`/ ${stats.totalDrivers}`}
           accent="var(--accent)"
-          delta={<><FleetIcon name="live" size={10} /> live</>}
+          delta={<><FleetIcon name="live" size={10} /> {onShift} on shift</>}
           deltaDir="neutral"
-          deltaLabel="on shift now"
+          deltaLabel="right now"
         />
         <HeroTile
           label="Active vehicles"
@@ -275,8 +298,9 @@ function EarningsPanel({ data, totals }: { data: EarningsDatum[]; totals: { inco
   // Amounts in the fleet's currency (Settings → General → Money).
   const fmtEUR = useMoney();
   const margin = totals.income > 0 ? (totals.profit / totals.income) * 100 : 0;
+  // The Live now card beside it can make the row taller: the chart stays centred.
   return (
-    <Card>
+    <Card style={{ display: 'flex', flexDirection: 'column' }}>
       <CardHeader title="Earnings" subtitle="Last 12 weeks, week by week" />
       <div className="fleetMiniStats" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 0, borderTop: '1px solid var(--line-1)', borderBottom: '1px solid var(--line-1)' }}>
         <MiniStat label="Income" value={fmtEUR(totals.income, { decimals: 0 })} color="var(--pos)" />
@@ -284,7 +308,7 @@ function EarningsPanel({ data, totals }: { data: EarningsDatum[]; totals: { inco
         <MiniStat label="Profit" value={fmtEUR(totals.profit, { decimals: 0 })} color="var(--accent)" />
         <MiniStat label="Margin" value={margin.toFixed(1) + '%'} color="var(--text-1)" noPipe />
       </div>
-      <div style={{ padding: '18px 18px 4px' }}>
+      <div style={{ padding: '18px 18px 4px', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
         <EarningsLineChart data={data} />
         <div style={{ display: 'flex', gap: 18, fontSize: 11.5, color: 'var(--text-3)', justifyContent: 'center', padding: '8px 0 2px' }}>
           <LegendDot color="#3ecf8e" label="Income" />
@@ -487,8 +511,8 @@ function QuickActionsCard({ isAdmin = false }: { isAdmin?: boolean }) {
 }
 
 /* ───────────────────────── Primitives ───────────────────────── */
-function Card({ children }: { children: ReactNode }) {
-  return <div style={st.card}>{children}</div>;
+function Card({ children, style }: { children: ReactNode; style?: CSSProperties }) {
+  return <div style={style ? { ...st.card, ...style } : st.card}>{children}</div>;
 }
 
 function CardHeader({ title, subtitle, right }: { title: ReactNode; subtitle?: string; right?: ReactNode }) {

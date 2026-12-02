@@ -35,13 +35,58 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-live-now',
+    date: '2026-12-02',
+    dateHuman: 'December 2026',
+    title: 'See what’s happening right now, from your dashboard',
+    summary:
+      'A new “Live now” card sits next to Earnings: a small live map of your drivers and cars, who’s on shift and what they’re doing, and anything that needs a look, without opening the Live Map.',
+    highlight: true,
+    items: [
+      {
+        tag: 'new',
+        area: 'Live tracking',
+        text: 'The dashboard’s “Live now” card shows a small map of your drivers and GPS-tracked cars that moves as they do. Click a driver to find them on it.',
+      },
+      {
+        tag: 'new',
+        area: 'Live tracking',
+        text: 'At a glance: how many drivers are on shift, how many are moving, how many cars are out and how many need attention.',
+      },
+      {
+        tag: 'new',
+        area: 'Live tracking',
+        text: 'Everyone on shift is listed with their car, what they’re doing and how long they’ve been on shift. Anyone not sharing their location, with location turned off or with a flat phone battery is at the top.',
+      },
+      {
+        tag: 'new',
+        area: 'Live tracking',
+        text: 'The card also shows the latest speeding, zone and phone alerts, plus today’s kilometres driven, shifts started and speed alerts.',
+      },
+      {
+        tag: 'new',
+        area: 'Live tracking',
+        text: 'A warning when a GPS-tracked car is driving with nobody on shift in it (when your privacy setting shows cars nobody is on shift in).',
+      },
+      {
+        tag: 'new',
+        area: 'Bolt',
+        text: 'With Bolt connected, admins see on the dashboard how many drivers are on a ride, waiting or on a break on Bolt right now.',
+      },
+      {
+        tag: 'fixed',
+        area: 'Shifts',
+        text: 'The dashboard’s “Active drivers” tile now shows how many drivers are actually on shift right now, instead of calling every active driver “on shift”.',
+      },
+    ],
+  },
+  {
     id: '2026-12-welcome-video',
     date: '2026-12-01',
     dateHuman: 'December 2026',
     title: 'A welcome video, and a sign-up you can skip straight through',
     summary:
       'New fleets can skip naming their fleet, go straight from sign-up to their dashboard, and watch a one-minute video of how Rovora works.',
-    highlight: true,
     items: [
       {
         tag: 'new',
