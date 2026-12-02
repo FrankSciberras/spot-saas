@@ -15,12 +15,18 @@ import { loadImportPanel, type ImportPanelData } from '@/lib/bolt/import-panel';
 import { can } from '@/lib/permissions';
 import AccessDeniedNotice, { deniedArea } from '@/components/shared/AccessDeniedNotice';
 import { DEFAULT_FLEET_NAME } from '@/lib/onboarding';
+import { getLiveTrackingSettings } from '@/lib/tracking/live-tracking';
+import { loadActivity } from '@/lib/tracking/activity';
+import { loadLivePositions, loadOpenShifts } from '@/lib/tracking/live-snapshot';
+import { loadVehicleGps } from '@/lib/gps/live-map';
+import type { LiveFleetInit } from '@/components/fleet/useLiveFleet';
 
 type FleetUser = Awaited<ReturnType<typeof requireRole>>;
 
 /**
  * Fleet Dashboard — overview of drivers, vehicles, shifts, finances and
- * expiring documents, rendered in the standalone Rovora Fleet design.
+ * expiring documents, plus a live snippet of who's out on the road right now,
+ * rendered in the standalone Rovora Fleet design.
  *
  * The shell (sidebar + topbar) renders immediately; the data-heavy dashboard
  * body streams in behind a Suspense boundary, showing a skeleton meanwhile.
@@ -91,6 +97,45 @@ async function boltImportOffer(
   return { stage: 'offer', panel: null };
 }
 
+/**
+ * The Live now card's first picture: who's on shift, phone positions, car
+ * trackers and recent alerts. The card keeps it current in the browser.
+ * Positions, cars and alerts only when the Live Tracking module is on; Bolt's
+ * "online now" only for admins (the endpoint behind it is admin-only).
+ */
+async function loadLiveInit(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  isAdmin: boolean,
+): Promise<LiveFleetInit> {
+  const admin = createAdminClient();
+  const settings = await getLiveTrackingSettings(orgId);
+  const tracking = settings.moduleEnabled;
+  const [onShift, positions, gps, activity, bolt] = await Promise.all([
+    loadOpenShifts(supabase, orgId),
+    tracking ? loadLivePositions(supabase, orgId) : Promise.resolve([]),
+    tracking ? loadVehicleGps(supabase, admin, orgId) : Promise.resolve({ connected: false, vehicles: [], hideOffShift: true }),
+    tracking ? loadActivity(supabase, orgId) : Promise.resolve([]),
+    // Service-role count: bolt_connections has no browser access at all.
+    isAdmin
+      ? admin.from('bolt_connections').select('organization_id', { count: 'exact', head: true }).eq('organization_id', orgId)
+      : Promise.resolve({ count: 0, error: null }),
+  ]);
+  return {
+    orgId,
+    serverNow: Date.now(),
+    tracking,
+    expectSharing: settings.active,
+    gpsConnected: gps.connected,
+    gpsHideOffShift: gps.hideOffShift,
+    boltConnected: !bolt.error && (bolt.count ?? 0) > 0,
+    onShift: onShift ?? [],
+    positions: positions ?? [],
+    trackers: gps.vehicles,
+    activity,
+  };
+}
+
 /** Server component that performs every dashboard query, then renders. */
 async function DashboardContent({
   user,
@@ -102,6 +147,10 @@ async function DashboardContent({
   openBoltSetup: boolean;
 }) {
   const supabase = await createClient();
+  // Started now, awaited last: runs alongside the queries below. (The no-op
+  // catch only stops it being "unhandled" if something before the await throws.)
+  const livePromise = loadLiveInit(supabase, user.organization_id, isAdmin);
+  livePromise.catch(() => {});
 
   // Onboarding signals (admin only): whether pay is configured (any preset) and
   // whether a first settlement exists. `head + count` keeps these near-free.
@@ -283,6 +332,8 @@ async function DashboardContent({
       ? await boltImportOffer(user.organization_id)
       : { stage: null, panel: null };
 
+  const live = await livePromise;
+
   const onboarding = isAdmin
     ? {
         hasDrivers: totalDrivers > 0,
@@ -316,6 +367,7 @@ async function DashboardContent({
       onboarding={onboarding}
       boltImportPanel={bolt.panel}
       openBoltSetup={openBoltSetup}
+      live={live}
     />
   );
 }

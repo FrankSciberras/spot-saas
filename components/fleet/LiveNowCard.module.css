@@ -1,0 +1,392 @@
+/* =============================================================================
+   Dashboard "Live now" card. Fleet tokens → dark/light.
+
+   On a desktop it sits beside Earnings and takes that row's height (the card
+   is absolutely placed in .rail, so it never stretches the row); the list in
+   the middle scrolls. Once the dashboard stacks to one column (≤1099px, like
+   .split-main-side) it is an ordinary card again.
+   ============================================================================= */
+
+.rail {
+  position: relative;
+  min-width: 0;
+  min-height: 480px;
+}
+
+.card {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-1);
+  border: 1px solid var(--line-1);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+/* ── Header ── */
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  flex-shrink: 0;
+}
+.title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+.sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+.pulse {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pos);
+  flex-shrink: 0;
+}
+.pulse::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid var(--pos);
+  animation: livePulse 2s ease-out infinite;
+}
+.pulse[data-idle] { background: var(--text-3); }
+.pulse[data-idle]::after { display: none; }
+@keyframes livePulse {
+  0% { transform: scale(0.6); opacity: 0.7; }
+  100% { transform: scale(1.6); opacity: 0; }
+}
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  color: var(--text-2);
+  font-size: 12px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* ── Map ── */
+.mapWrap {
+  position: relative;
+  /* Map and list share whatever height the row gives the card. */
+  flex: 1 1 160px;
+  min-height: 140px;
+  border-top: 1px solid var(--line-1);
+  background: var(--bg-2);
+  /* Leaflet's panes and controls use z-indexes up to 1000: keep them inside
+     the card so they never float over the sticky top bar. */
+  isolation: isolate;
+}
+.wide .mapWrap { flex-basis: 220px; }
+.map { position: absolute; inset: 0; }
+/* A small map: slightly smaller markers than the Live Map's. */
+.mapWrap :global(.trkMarker) { transform: scale(0.82); }
+.mapWrap :global(.trkCar) { transform: translate(-50%, -50%) scale(0.88); }
+.mapNote {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  max-width: calc(100% - 24px);
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: var(--bg-1);
+  border: 1px solid var(--line-2);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+  color: var(--text-2);
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.fitBtn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1000;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line-2);
+  background: var(--bg-1);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+.noMap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 18px;
+  border-top: 1px solid var(--line-1);
+  font-size: 12px;
+  color: var(--text-3);
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+/* ── Counters ── */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
+  border-top: 1px solid var(--line-1);
+  border-bottom: 1px solid var(--line-1);
+  flex-shrink: 0;
+}
+.stat {
+  min-width: 0;
+  padding: 8px 12px 7px;
+  border-right: 1px solid var(--line-1);
+}
+.stat:last-child { border-right: none; }
+.statLabel {
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.statValue {
+  margin-top: 2px;
+  font-family: 'Geist Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+.statValue small {
+  margin-left: 2px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.statValue[data-tone='warn'] { color: var(--warn); }
+.statValue[data-tone='pos'] { color: var(--pos); }
+
+/* ── Strips under the counters: a car out with nobody on shift; Bolt ── */
+.warnStrip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 18px;
+  border-bottom: 1px solid var(--line-1);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  flex-shrink: 0;
+  min-width: 0;
+}
+.bolt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 18px;
+  border-bottom: 1px solid var(--line-1);
+  font-size: 12px;
+  color: var(--text-2);
+  text-decoration: none;
+  flex-shrink: 0;
+  min-width: 0;
+}
+.boltLabel { font-weight: 600; color: var(--text-1); flex-shrink: 0; }
+.boltText { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.boltText b { font-weight: 600; color: var(--text-1); font-family: 'Geist Mono', monospace; }
+
+/* ── Scrolling middle: drivers, then alerts ── */
+.list {
+  flex: 1 1 160px;
+  min-height: 140px;
+  overflow-y: auto;
+  padding-bottom: 4px;
+}
+.section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 18px 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 18px;
+  background: transparent;
+  border: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+a.row:hover,
+button.row:hover { background: var(--bg-hover); }
+.row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.row[data-selected] { background: var(--bg-2); }
+.avatar {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.avatar[data-faded] { opacity: 0.55; }
+.rowBody { flex: 1; min-width: 0; }
+.nameLine { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.name {
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.plate {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--line-2);
+  background: var(--bg-2);
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 1px;
+  font-size: 11.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.meta > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.issue { color: var(--warn); font-weight: 500; }
+.issue[data-tone='neg'] { color: var(--neg); }
+.dur {
+  margin-left: auto;
+  padding-left: 6px;
+  font-family: 'Geist Mono', monospace;
+  font-size: 11.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.more {
+  display: block;
+  padding: 6px 18px 4px;
+  font-size: 12px;
+  color: var(--text-2);
+  text-decoration: none;
+}
+.more:hover { color: var(--text-1); }
+.empty {
+  padding: 16px 18px 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-3);
+  text-align: center;
+}
+.event {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 5px 18px;
+  font-size: 12px;
+}
+.eventIcon { width: 16px; flex-shrink: 0; text-align: center; line-height: 1.4; }
+.eventText { flex: 1; min-width: 0; color: var(--text-2); line-height: 1.4; }
+.eventTime {
+  font-family: 'Geist Mono', monospace;
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+  line-height: 1.6;
+}
+.allQuiet {
+  padding: 4px 18px 8px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* ── Today footer ── */
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 18px;
+  border-top: 1px solid var(--line-1);
+  font-size: 11.5px;
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+.foot b {
+  font-family: 'Geist Mono', monospace;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse::after { animation: none; }
+}
+
+/* One column: an ordinary card, with the list capped. */
+@media (max-width: 1099px) {
+  .rail { min-height: 0; }
+  .card { position: relative; inset: auto; }
+  .mapWrap, .wide .mapWrap { flex: none; height: 240px; }
+  .list { flex: none; min-height: 0; max-height: 340px; }
+}
+
+@media (max-width: 720px) {
+  .mapWrap, .wide .mapWrap { height: 210px; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat:nth-child(even) { border-right: none; }
+  .stat:nth-child(-n + 2) { border-bottom: 1px solid var(--line-1); }
+  .row { min-height: 44px; }
+}

@@ -144,11 +144,11 @@ export const HELP_ARTICLES: HelpArticle[] = [
   {
     id: 'live-map',
     title: 'Live map and driver tracking',
-    keywords: ['live map', 'tracking', 'gps', 'where are drivers', 'location', 'map', 'zones', 'geofence', 'speeding', 'route'],
+    keywords: ['live map', 'tracking', 'gps', 'where are drivers', 'location', 'map', 'zones', 'geofence', 'speeding', 'route', 'who is online', 'live now'],
     href: '/fleet/tracking',
     adminOnly: false,
     module: 'tracking',
-    body: 'Tracking → Live Map shows drivers sharing their location from the driver app during a shift, with speed, battery and today\'s route ("Show today\'s route"). Tabs: Drivers, Zones and Activity (speeding, signal and battery alerts), plus Cars once GPS trackers are connected. Admins add zones with "+ New zone": click the map, name it, choose enter/leave alerts and "Save zone". Location sharing, the speed limit and the map\'s start view are in Settings → Live Map.',
+    body: 'Tracking → Live Map shows drivers sharing their location from the driver app during a shift, with speed, battery and today\'s route ("Show today\'s route"). Tabs: Drivers, Zones and Activity (speeding, signal and battery alerts), plus Cars once GPS trackers are connected. Admins add zones with "+ New zone": click the map, name it, choose enter/leave alerts and "Save zone". Location sharing, the speed limit and the map\'s start view are in Settings → Live Map. For a quick look without leaving the dashboard, the "Live now" card (next to Earnings) shows a small map, who\'s on shift and what they\'re doing, drivers who need attention, the latest alerts, today\'s totals and, for admins with Bolt connected, who\'s on a ride; click a driver to find them on the map, or "Live map" to open this page.',
   },
   {
     id: 'trips',
