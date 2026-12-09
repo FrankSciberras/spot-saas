@@ -5,7 +5,7 @@ import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from './supabase';
 import appConfig from '../app.json';
-import { isTracking, startTracking, stopTracking, storedContext } from './locationTask';
+import { isTracking, startTracking, stopTracking, storedContext, trackingState } from './locationTask';
 
 /**
  * Phone notifications without a push service (no Firebase): Android runs this
@@ -13,8 +13,8 @@ import { isTracking, startTracking, stopTracking, storedContext } from './locati
  * closed. While the driver is on shift it:
  *  - passes on the fleet's "Are you still on shift?" question (opening the
  *    app answers it — the portal's ShiftCheckConfirmer);
- *  - restarts sharing if the phone had stopped it this shift, and otherwise
- *    reminds them that their location is off;
+ *  - reminds them when their location is off or has stopped updating (opening
+ *    the app then restarts sharing by itself);
  *  - stops sharing once the shift has ended (e.g. ended automatically).
  * Limits: Android decides the exact timing (15 min at best, later on strict
  * battery savers), and nothing runs after a force-stop in Settings.
@@ -198,22 +198,29 @@ export async function runShiftCheck(): Promise<void> {
     );
   }
 
-  // Sharing was running this shift and the phone stopped it: try to restart.
-  if (saved && saved.shiftId === shift.id && !(await isTracking())) {
+  // Sharing was running this shift and the phone stopped it: iOS may let us
+  // restart from here. Android never does (a location service can only start
+  // while the app is on screen), so there the reminder below gets the driver
+  // to open the app — which restarts sharing by itself, no tap needed.
+  const state = await trackingState();
+  if (Platform.OS === 'ios' && saved && saved.shiftId === shift.id && state === 'off') {
     try {
       await startTracking(saved);
     } catch {
-      // Android may refuse to start location from the background — remind instead.
+      // remind instead
     }
   }
-  if (await isTracking()) return;
+  // 'stalled' = still registered but nothing arriving: the phone stopped it
+  // quietly. Counted as off — before 1.0.5 this case got no reminder at all.
+  const now = state === 'off' && Platform.OS === 'ios' ? await trackingState() : state;
+  if (now === 'on') return;
 
   const last = Number((await AsyncStorage.getItem(LAST_REMINDER_KEY)) || 0);
   if (Date.now() - last < REMINDER_GAP_MS) return;
   await AsyncStorage.setItem(LAST_REMINDER_KEY, String(Date.now()));
   await notify(
-    'You’re on shift — location is off',
-    'Rovora isn’t sharing your location with your fleet. Tap to open the app and turn it on.'
+    now === 'stalled' ? 'You’re on shift — your location stopped updating' : 'You’re on shift — location is off',
+    'Your fleet can’t see you on the map. Tap to open Rovora — sharing starts again by itself.'
   );
 }
 

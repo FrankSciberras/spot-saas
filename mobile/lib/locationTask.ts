@@ -21,7 +21,13 @@ const CTX_KEY = 'rovora.trackingContext';
 const LAST_SENT_KEY = 'rovora.lastSentAt';
 const LAST_HISTORY_KEY = 'rovora.lastHistoryAt';
 const SEND_ERROR_KEY = 'rovora.lastSendError';
+// When the phone last handed us a location (sent or not) / sharing last started.
+const LAST_FIX_KEY = 'rovora.lastFixAt';
+const STARTED_AT_KEY = 'rovora.trackingStartedAt';
 const HISTORY_INTERVAL_MS = 60_000; // append a trail point at most once a minute
+// A healthy phone delivers a location every 20–30 s, parked or not. Nothing for
+// this long while sharing is "on" means the phone has quietly stopped it.
+const STALL_MS = 4 * 60_000;
 
 export interface TrackingContext {
   driverId: string;
@@ -33,10 +39,15 @@ export interface TrackingContext {
 // The whole body is defensive: a throw here would crash the app process.
 TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
   try {
-    if (error || !data) return;
+    if (error) {
+      await AsyncStorage.setItem(SEND_ERROR_KEY, `Location error: ${error.message}`);
+      return;
+    }
+    if (!data) return;
     const { locations } = data as { locations: Location.LocationObject[] };
     const latest = locations[locations.length - 1];
     if (!latest) return;
+    await AsyncStorage.setItem(LAST_FIX_KEY, String(Date.now()));
 
     const raw = await AsyncStorage.getItem(CTX_KEY);
     if (!raw) return;
@@ -199,11 +210,34 @@ async function uploadMotionEvents(
   );
 }
 
-export async function startTracking(ctx: TrackingContext): Promise<void> {
+/**
+ * Start sharing for this shift. `fresh` (only while the app is on screen)
+ * first tears down any earlier registration: Android can leave the task
+ * "registered" with its foreground service gone — after the phone killed the
+ * app, or a restart in the background — which looks like sharing but sends
+ * nothing. Starting from scratch brings the service (and the fixes) back.
+ * A failure is kept as the last error so the app, the portal and the fleet's
+ * Live Map can show it, rather than vanishing.
+ */
+export async function startTracking(ctx: TrackingContext, opts: { fresh?: boolean } = {}): Promise<void> {
   await AsyncStorage.setItem(CTX_KEY, JSON.stringify(ctx));
   await AsyncStorage.removeItem(LAST_HISTORY_KEY);
   await AsyncStorage.removeItem(SEND_ERROR_KEY);
-  void startMotionDetection();
+  try {
+    if (opts.fresh && (await isTracking())) {
+      await Location.stopLocationUpdatesAsync(LOCATION_TASK);
+    }
+    await startLocationTask();
+    await AsyncStorage.setItem(STARTED_AT_KEY, String(Date.now()));
+    void startMotionDetection();
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    await AsyncStorage.setItem(SEND_ERROR_KEY, `Couldn't start sharing: ${message}`).catch(() => {});
+    throw e;
+  }
+}
+
+async function startLocationTask(): Promise<void> {
   await Location.startLocationUpdatesAsync(LOCATION_TASK, {
     accuracy: Location.Accuracy.Balanced,
     // No distance threshold: a driver parked at a rank still sends a fix every
@@ -246,17 +280,36 @@ export async function stopTracking(driverId?: string): Promise<void> {
   } catch {
     // the task may already be gone — still clear state below
   }
-  await AsyncStorage.removeItem(CTX_KEY);
+  await AsyncStorage.multiRemove([CTX_KEY, STARTED_AT_KEY]);
   if (driverId) {
     await supabase.from('driver_positions').update({ is_tracking: false }).eq('driver_id', driverId);
   }
 }
 
+/** The location task is registered — not proof that locations still arrive (see trackingState). */
 export async function isTracking(): Promise<boolean> {
   try {
     return await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK);
   } catch {
     return false;
+  }
+}
+
+/**
+ * 'on' = registered and locations keep arriving; 'stalled' = registered but
+ * nothing from the phone for STALL_MS (the phone stopped it without telling
+ * us); 'off' = not registered.
+ */
+export async function trackingState(): Promise<'on' | 'stalled' | 'off'> {
+  if (!(await isTracking())) return 'off';
+  try {
+    const [[, fix], [, started]] = await AsyncStorage.multiGet([LAST_FIX_KEY, STARTED_AT_KEY]);
+    // Neither saved = registered before this version and nothing has arrived
+    // since (installing an update kills the sharing service) → stalled.
+    const lastSign = Math.max(Number(fix) || 0, Number(started) || 0);
+    return Date.now() - lastSign > STALL_MS ? 'stalled' : 'on';
+  } catch {
+    return 'on';
   }
 }
 
@@ -277,10 +330,12 @@ export async function reportDeviceHealth(): Promise<void> {
     if (!session) return;
 
     const gpsEnabled = await Location.hasServicesEnabledAsync();
-    const bg = await Location.getBackgroundPermissionsAsync();
     const fg = await Location.getForegroundPermissionsAsync();
-    const permission =
-      bg.status === 'granted' ? 'full' : fg.status === 'granted' ? 'foreground_only' : 'denied';
+    // Since 1.0.5 sharing runs as a foreground service, which keeps working in
+    // the background with "While using the app" too — so that counts as full.
+    // (Reporting 'foreground_only' would also flap against the 'full' every
+    // fix sends, and fire a "permission removed" alert each time.)
+    const permission = fg.status === 'granted' ? 'full' : 'denied';
 
     await supabase
       .from('driver_positions')

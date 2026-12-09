@@ -7,7 +7,9 @@ import { compareVersions } from '@/lib/app-release';
 /**
  * When the driver portal runs inside the Rovora Driver app's WebView, hand the
  * Supabase session to the native shell so background location tracking is
- * authenticated as the same user. No-op in a normal browser.
+ * authenticated as the same user. No-op in a normal browser. App 1.0.5+ uses
+ * it only to fetch a sign-in of its own (/api/driver/app-session) — sharing
+ * one sign-in between the two used to sign drivers out mid-shift.
  *
  * The message also carries WHICH driver row is active (driver_id +
  * organization_id, resolved server-side from the active fleet): a driver who
@@ -123,7 +125,9 @@ export default function NativeBridge() {
       }
     })();
 
-    const post = async (session: { access_token: string; refresh_token: string } | null) => {
+    const post = async (
+      session: { access_token: string; refresh_token: string; user?: { id: string } } | null
+    ) => {
       if (!session?.access_token || !session?.refresh_token) return;
 
       let driver_id: string | null = null;
@@ -155,6 +159,9 @@ export default function NativeBridge() {
           type: 'session',
           access_token: session.access_token,
           refresh_token: session.refresh_token,
+          // App 1.0.5+ keeps a sign-in of its own for this user (see
+          // /api/driver/app-session) instead of sharing these tokens.
+          user_id: session.user?.id ?? null,
           driver_id,
           organization_id,
           live_tracking,

@@ -12,6 +12,8 @@
 // Pure function, no I/O: the Live Map calls it on every render.
 // =============================================================================
 
+import { compareVersions } from '../app-release';
+
 export interface AppStatusInfo {
   appSeenAt: string | null;
   browserSeenAt: string | null;
@@ -55,6 +57,9 @@ export interface SharingDiagnosis {
 }
 
 const TIME_ZONE = process.env.NEXT_PUBLIC_TIME_ZONE || 'Europe/Malta';
+
+/** First app version that shares with "While using the app" / approximate location. */
+const SHARES_WITHOUT_ALWAYS_VERSION = '1.0.5';
 
 function clock(iso: string): string {
   return new Date(iso).toLocaleTimeString('en-GB', { timeZone: TIME_ZONE, hour: '2-digit', minute: '2-digit' });
@@ -104,7 +109,13 @@ export function diagnoseNotSharing({ shiftStart, app, lastTrackingEvent, positio
   const openApp = 'Ask them to open the Rovora Driver app — it checks their location settings and starts sharing.';
 
   // 1. The app's own location check this shift (app 1.0.3+) — the most exact.
-  if (app && during(app.accessCheckedAt) && app.locationAccess && app.locationAccess !== 'ok') {
+  // From app 1.0.5 "while using the app" and approximate location no longer
+  // stop sharing (only suggested), so they can't be why it isn't sharing.
+  const softOnly =
+    (app?.locationAccess === 'not_always' || app?.locationAccess === 'approximate') &&
+    !!app?.appVersion &&
+    compareVersions(app.appVersion, SHARES_WITHOUT_ALWAYS_VERSION) >= 0;
+  if (app && during(app.accessCheckedAt) && app.locationAccess && app.locationAccess !== 'ok' && !softOnly) {
     const at = clock(app.accessCheckedAt);
     switch (app.locationAccess) {
       case 'services_off':

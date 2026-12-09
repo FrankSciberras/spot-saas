@@ -35,13 +35,43 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-reliable-sharing',
+    date: '2026-12-09',
+    dateHuman: 'December 2026',
+    title: 'Drivers stay on the Live Map for the whole shift',
+    summary:
+      'Fixes the main reasons some drivers showed up on the Live Map while others didn’t, and stops the driver app asking about location over and over. Comes with Rovora Driver 1.0.5 on Google Play.',
+    highlight: true,
+    items: [
+      {
+        tag: 'fixed',
+        area: 'Driver app',
+        text: 'Drivers no longer get signed out of the app partway through a long shift. Being signed out also stopped their location reaching the Live Map until they noticed.',
+      },
+      {
+        tag: 'improved',
+        area: 'Driver app',
+        text: 'Going online starts location sharing with no extra taps. Phones set to “While using the app” or approximate location now share too, instead of waiting for the driver to change settings.',
+      },
+      {
+        tag: 'fixed',
+        area: 'Live tracking',
+        text: 'If a phone quietly stops sending its location during a shift, the app spots it and starts sharing again as soon as the driver opens it, and reminds them if it stays stopped.',
+      },
+      {
+        tag: 'improved',
+        area: 'Driver app',
+        text: 'Drivers are asked for location access once, and told which option to choose so they aren’t asked again every shift.',
+      },
+    ],
+  },
+  {
     id: '2026-12-live-now',
     date: '2026-12-02',
     dateHuman: 'December 2026',
     title: 'See what’s happening right now, from your dashboard',
     summary:
       'A new “Live now” card sits next to Earnings: a small live map of your drivers and cars, who’s on shift and what they’re doing, and anything that needs a look, without opening the Live Map.',
-    highlight: true,
     items: [
       {
         tag: 'new',

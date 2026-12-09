@@ -8,6 +8,17 @@ import * as Location from 'expo-location';
  */
 export type LocationProblem = 'services_off' | 'no_permission' | 'not_always' | 'approximate';
 
+/**
+ * Problems that stop sharing outright. The other two don't: sharing runs as a
+ * foreground service (the "sharing location" notification), which keeps
+ * getting the location with the screen off even when the app is only allowed
+ * "While using the app", and approximate location still puts them on the map.
+ * Those are only worth an occasional suggestion, never a blocker.
+ */
+export function isBlocking(problem: LocationProblem | null): problem is 'services_off' | 'no_permission' {
+  return problem === 'services_off' || problem === 'no_permission';
+}
+
 export const ALWAYS_LABEL = Platform.OS === 'ios' ? 'Always' : 'Allow all the time';
 export const PRECISE_LABEL = Platform.OS === 'ios' ? 'Precise Location' : 'Use precise location';
 
@@ -80,14 +91,11 @@ export async function fixLocationAccess(problem: LocationProblem): Promise<void>
       return Linking.openSettings();
 
     case 'no_permission': {
+      // Allowed "While using the app" is enough to start sharing — no detour to
+      // the settings page for "all the time" (drivers got lost there and
+      // ended up not sharing at all).
       const fg = await Location.getForegroundPermissionsAsync();
-      if (fg.canAskAgain && (await promptShown(() => Location.requestForegroundPermissionsAsync()))) {
-        // Allowed "while using"? Carry straight on to "all the time" in the same tap.
-        if ((await Location.getForegroundPermissionsAsync()).status === 'granted') {
-          return fixLocationAccess('not_always');
-        }
-        return;
-      }
+      if (fg.canAskAgain && (await promptShown(() => Location.requestForegroundPermissionsAsync()))) return;
       return Linking.openSettings();
     }
 
