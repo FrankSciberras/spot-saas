@@ -2,8 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, BackHandler, Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Sentry from '@sentry/react-native';
 import LocationAccessModal, { type ModalReason } from '../components/LocationAccessModal';
-import { checkLocationAccess, fixLocationAccess, problemMessage, type LocationProblem } from '../lib/locationAccess';
+import {
+  checkLocationAccess,
+  fixLocationAccess,
+  isBlocking,
+  problemMessage,
+  type LocationProblem,
+} from '../lib/locationAccess';
 import appConfig from '../app.json';
 import { supabase } from '../lib/supabase';
 import {
@@ -14,6 +22,7 @@ import {
   startTracking,
   stopTracking,
   storedContext,
+  trackingState,
   type TrackingContext,
 } from '../lib/locationTask';
 import { startMotionDetection } from '../lib/motionDetector';
@@ -28,14 +37,45 @@ import {
 import { colors } from '../lib/theme';
 
 const PORTAL_URL = process.env.EXPO_PUBLIC_PORTAL_URL || 'https://rovora.eu/driver';
+const PORTAL_ORIGIN = new URL(PORTAL_URL).origin;
 const REMIND_SNOOZE_MS = 5 * 60_000;
+const DAY_MS = 24 * 3600_000;
+
+// The user id whose sign-in of the app's own we hold (see adoptSession).
+const OWN_SESSION_KEY = 'rovora.ownSessionUser';
+// The shift during which the driver switched sharing off themselves — the only
+// time we ask before starting it again instead of just starting it.
+const DRIVER_STOPPED_KEY = 'rovora.driverStoppedShift';
+// "All the time" / precise location are suggestions now, not blockers: ask
+// about each at most this often.
+const SUGGESTION_GAP_MS: Record<'not_always' | 'approximate', number> = {
+  not_always: 7 * DAY_MS,
+  approximate: DAY_MS,
+};
+
+/** Whether to show the "all the time" / precise suggestion now (and note that we did). */
+async function suggestionDue(problem: 'not_always' | 'approximate'): Promise<boolean> {
+  const key = `rovora.suggested.${problem}`;
+  try {
+    const last = Number(await AsyncStorage.getItem(key)) || 0;
+    if (Date.now() - last < SUGGESTION_GAP_MS[problem]) return false;
+    await AsyncStorage.setItem(key, String(Date.now()));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const isSuggestion = (reason: ModalReason | null): reason is 'not_always' | 'approximate' =>
+  reason === 'not_always' || reason === 'approximate';
 
 /**
  * The whole driver experience is the Rovora web portal in a WebView.
  * This native shell only adds what the web can't do:
  *  - background location tracking (commanded by the web page via postMessage)
- *  - the web page hands its Supabase session to the native client so tracking
- *    writes are authenticated with the same login (no second sign-in).
+ *  - the web page hands over its Supabase session, which the native client
+ *    swaps for a sign-in of its own as the same user (adoptSession) — the
+ *    driver signs in once, but the two halves never share tokens.
  */
 export default function PortalScreen() {
   const insets = useSafeAreaInsets();
@@ -115,8 +155,12 @@ export default function PortalScreen() {
   }, []);
 
   const sendStatus = useCallback(async (extraError?: string) => {
+    // 'stalled' (registered but nothing arriving) counts as not sharing, so the
+    // portal offers "Turn on" and the Live Map doesn't show a false "sharing".
+    const state = await trackingState();
     const status = {
-      tracking: await isTracking(),
+      tracking: state === 'on',
+      stalled: state === 'stalled',
       lastSentAt: (await lastSentAt())?.toISOString() ?? null,
       error: extraError || (await lastSendError()),
       access: lastAccessRef.current?.access ?? null,
@@ -174,6 +218,57 @@ export default function PortalScreen() {
     return () => sub.remove();
   }, []);
 
+  /**
+   * Sign the app in from the portal's hand-over — with a sign-in of its OWN.
+   * Sharing the portal's tokens (app ≤ 1.0.4) meant both halves refreshed one
+   * sign-in: the phone refreshed it in the background during a shift, the
+   * portal's copy was then used up, Supabase saw the reuse as a stolen token
+   * and signed the driver out everywhere — which also stopped sharing.
+   * The portal's tokens are now only used to fetch our own sign-in once
+   * (/api/driver/app-session); we keep it, and its refreshes, to ourselves.
+   * Falls back to the portal's tokens when that isn't possible (older portal
+   * or server), as before.
+   */
+  const sessionQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const mintPausedUntilRef = useRef(0);
+  const adoptSession = useCallback(async (webAccess: string, webRefresh: string, userId: string | null) => {
+    if (userId) {
+      if ((await AsyncStorage.getItem(OWN_SESSION_KEY)) === userId) {
+        // Refreshes our own sign-in if it's expired; null if it's been ended.
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.user.id === userId) return;
+      }
+      if (Date.now() >= mintPausedUntilRef.current) {
+        try {
+          const res = await fetch(`${PORTAL_ORIGIN}/api/driver/app-session`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${webAccess}` },
+          });
+          if (res.ok) {
+            const own = (await res.json()) as { access_token?: string; refresh_token?: string; user_id?: string };
+            if (own.access_token && own.refresh_token && own.user_id === userId) {
+              const { error } = await supabase.auth.setSession({
+                access_token: own.access_token,
+                refresh_token: own.refresh_token,
+              });
+              if (!error) {
+                await AsyncStorage.setItem(OWN_SESSION_KEY, userId);
+                return;
+              }
+            }
+          } else if (res.status !== 401) {
+            // No such endpoint yet, not a driver, rate limited… don't keep asking.
+            mintPausedUntilRef.current = Date.now() + 10 * 60_000;
+          }
+        } catch {
+          mintPausedUntilRef.current = Date.now() + 60_000; // offline — try again soon
+        }
+      }
+    }
+    await AsyncStorage.removeItem(OWN_SESSION_KEY);
+    await supabase.auth.setSession({ access_token: webAccess, refresh_token: webRefresh });
+  }, []);
+
   const resolveContext = useCallback(async (): Promise<TrackingContext | string> => {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) return 'Still connecting — try again in a few seconds.';
@@ -196,25 +291,39 @@ export default function PortalScreen() {
     return { driverId: driver.id, organizationId: driver.organization_id, shiftId: shift?.id ?? null };
   }, []);
 
-  const beginTracking = useCallback(async () => {
-    const ctx = await resolveContext();
-    if (typeof ctx === 'string') return void sendStatus(ctx);
-    await startTracking(ctx);
-    promptDismissedAtRef.current = null;
-    if (modalReasonRef.current === 'sharing_off') showModal(null);
-    void sendStatus();
-  }, [resolveContext, sendStatus, showModal]);
+  /**
+   * Start sharing, from scratch (see startTracking's `fresh`). false = no
+   * driver/session yet (status says why). Throws if the phone refused — the
+   * reason is kept as the last error for the portal and the Live Map.
+   */
+  const beginTracking = useCallback(
+    async (known?: TrackingContext): Promise<boolean> => {
+      const ctx = known ?? (await resolveContext());
+      if (typeof ctx === 'string') {
+        void sendStatus(ctx);
+        return false;
+      }
+      await startTracking(ctx, { fresh: true });
+      await AsyncStorage.removeItem(DRIVER_STOPPED_KEY);
+      promptDismissedAtRef.current = null;
+      if (modalReasonRef.current === 'sharing_off') showModal(null);
+      void sendStatus();
+      return true;
+    },
+    [resolveContext, sendStatus, showModal]
+  );
 
-  // Start sharing (going online sends this too). Verify location access first,
-  // without prompting: all set → start straight away; anything missing → the
-  // modal, which stays up until it's fixed or the driver taps "Not now".
+  // Start sharing (going online sends this too). Only location switched off or
+  // not allowed at all stops it — then the modal, until it's fixed or the
+  // driver taps "Not now". Anything else starts straight away, no taps; a
+  // missing "all the time" / precise location is suggested afterwards, rarely.
   const handleStart = useCallback(async () => {
     if (verifyingRef.current) return;
     verifyingRef.current = true;
     try {
       const problem = await checkLocationAccess();
       lastAccessRef.current = { access: problem ?? 'ok', at: new Date().toISOString() };
-      if (problem) {
+      if (isBlocking(problem)) {
         pendingStartRef.current = true;
         showModal(problem);
         void sendStatus();
@@ -222,50 +331,92 @@ export default function PortalScreen() {
       }
       pendingStartRef.current = false;
       showModal(null);
-      await beginTracking();
+      const started = await beginTracking();
+      if (started && problem && (await suggestionDue(problem))) showModal(problem);
     } catch (e) {
       pendingStartRef.current = false;
-      showModal(null);
-      void sendStatus(e instanceof Error ? e.message : 'Failed to start tracking.');
+      Sentry.captureException(e);
+      // Tell the driver rather than fail silently; the button tries again.
+      showModal('sharing_off');
+      void sendStatus();
     } finally {
       verifyingRef.current = false;
     }
   }, [beginTracking, sendStatus, showModal]);
 
-  // On shift but not sharing → ask again: when the portal hands over the
+  // On shift but not sharing → put it right: when the portal hands over the
   // session, whenever the app comes back to the foreground, and every minute
-  // while it stays open (every few minutes after a "Not now").
+  // while it stays open. Sharing that never started, that the phone stopped,
+  // or that silently stalled is simply started again — no question asked.
+  // Only location switched off / not allowed, or the driver having switched
+  // sharing off themselves this shift, gets the modal instead.
   const remindIfOnShift = useCallback(async () => {
     if (AppState.currentState !== 'active' || !driverCtxRef.current || !liveTrackingRef.current) return;
     if (nagRunningRef.current || modalReasonRef.current || verifyingRef.current || fixingRef.current) return;
     if (Date.now() < snoozeUntilRef.current) return;
     nagRunningRef.current = true;
     try {
-      if (await isTracking()) return;
+      let state = await trackingState();
+      if (state === 'stalled') {
+        // Locations the phone held back while dozing arrive within seconds of
+        // the app opening — give them a moment before calling it stalled.
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
+        state = await trackingState();
+      }
+      if (state === 'on') return;
       const ctx = await resolveContext();
       if (typeof ctx === 'string' || !ctx.shiftId) return;
       const problem = await checkLocationAccess();
       lastAccessRef.current = { access: problem ?? 'ok', at: new Date().toISOString() };
       // A start (or the modal) may have begun while we were checking.
-      if (modalReasonRef.current || verifyingRef.current || fixingRef.current || (await isTracking())) return;
-      // They were sharing THIS shift and the phone stopped it (only the driver's
-      // own stop clears the saved context): restart straight away, no question.
-      const saved = await storedContext();
-      if (!problem && saved?.shiftId && saved.shiftId === ctx.shiftId) {
-        await beginTracking();
-        autoRestartedAtRef.current = new Date().toISOString();
+      if (modalReasonRef.current || verifyingRef.current || fixingRef.current) return;
+      if ((await trackingState()) === 'on') return;
+
+      if (isBlocking(problem)) {
         void sendStatus();
+        pendingStartRef.current = true;
+        showModal(problem);
         return;
       }
+      if ((await AsyncStorage.getItem(DRIVER_STOPPED_KEY)) === ctx.shiftId) {
+        void sendStatus();
+        showModal('sharing_off');
+        return;
+      }
+      try {
+        await beginTracking(ctx);
+        autoRestartedAtRef.current = new Date().toISOString();
+        if (state === 'stalled') Sentry.captureMessage('Location sharing had stalled; restarted', 'warning');
+      } catch (e) {
+        Sentry.captureException(e);
+        showModal('sharing_off');
+      }
       void sendStatus();
-      pendingStartRef.current = problem !== null;
-      showModal(problem ?? 'sharing_off');
     } catch {
       // best effort — the next foreground or tick tries again
     } finally {
       nagRunningRef.current = false;
     }
   }, [beginTracking, resolveContext, sendStatus, showModal]);
+
+  // Back from Settings with a suggestion ("all the time" / precise) open:
+  // close it once that's sorted, and restart sharing so it takes effect.
+  const recheckSuggestion = useCallback(async () => {
+    const reason = modalReasonRef.current;
+    if (!isSuggestion(reason)) return;
+    const problem = await checkLocationAccess();
+    lastAccessRef.current = { access: problem ?? 'ok', at: new Date().toISOString() };
+    if (problem === reason) return; // unchanged — "Not now" closes it
+    showModal(null);
+    if (!isBlocking(problem) && (await isTracking())) {
+      try {
+        await beginTracking();
+      } catch (e) {
+        Sentry.captureException(e);
+      }
+    }
+    void sendStatus();
+  }, [beginTracking, sendStatus, showModal]);
 
   const handleFix = useCallback(async () => {
     const reason = modalReasonRef.current;
@@ -282,26 +433,24 @@ export default function PortalScreen() {
       setFixing(false);
     }
     if (pendingStartRef.current) await handleStart();
-  }, [handleStart]);
+    else await recheckSuggestion();
+  }, [handleStart, recheckSuggestion]);
 
   const handleNotNow = useCallback(() => {
     const reason = modalReasonRef.current;
+    showModal(null);
+    // A suggestion: sharing is already running, nothing else to do.
+    if (isSuggestion(reason)) return;
     promptDismissedAtRef.current = new Date().toISOString();
     pendingStartRef.current = false;
     snoozeUntilRef.current = Date.now() + REMIND_SNOOZE_MS;
-    showModal(null);
     if (!reason || reason === 'sharing_off') return void sendStatus();
-    // Approximate location still tracks, just less precisely — better than nothing.
-    if (reason === 'approximate') {
-      beginTracking().catch((e) => void sendStatus(e instanceof Error ? e.message : 'Failed to start tracking.'));
-      return;
-    }
     void sendStatus(problemMessage(reason));
-  }, [beginTracking, sendStatus, showModal]);
+  }, [sendStatus, showModal]);
 
   // Back from Settings or a system prompt: re-check, and start if it's fixed
-  // now. Otherwise remind an on-shift driver who isn't sharing — on every
-  // return to the app and once a minute while it's open.
+  // now. Otherwise make sure an on-shift driver is sharing — on every return
+  // to the app and once a minute while it's open.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       // Tell the portal the driver is back — answers "Are you still on shift?".
@@ -310,6 +459,7 @@ export default function PortalScreen() {
       }
       if (state !== 'active' || fixingRef.current) return;
       if (pendingStartRef.current) void handleStart();
+      else if (isSuggestion(modalReasonRef.current)) void recheckSuggestion();
       else void remindIfOnShift();
     });
     const interval = setInterval(() => void remindIfOnShift(), 60_000);
@@ -317,38 +467,47 @@ export default function PortalScreen() {
       sub.remove();
       clearInterval(interval);
     };
-  }, [handleStart, remindIfOnShift]);
+  }, [handleStart, recheckSuggestion, remindIfOnShift]);
 
-  const handleStop = useCallback(async () => {
-    pendingStartRef.current = false;
-    snoozeUntilRef.current = Date.now() + REMIND_SNOOZE_MS;
-    showModal(null);
-    try {
-      const known = driverCtxRef.current;
-      if (known) {
-        await stopTracking(known.driverId);
-        return void sendStatus();
-      }
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session) {
-        const { data: driver } = await supabase
-          .from('drivers')
-          .select('id')
-          .eq('user_id', session.user.id)
-          .limit(1)
-          .maybeSingle();
-        if (driver) {
-          await stopTracking(driver.id);
+  /** `byDriver`: they switched it off themselves — don't switch it back on this shift without asking. */
+  const handleStop = useCallback(
+    async (byDriver = false) => {
+      pendingStartRef.current = false;
+      snoozeUntilRef.current = Date.now() + REMIND_SNOOZE_MS;
+      showModal(null);
+      try {
+        if (byDriver) {
+          const saved = await storedContext();
+          const shiftId = saved?.shiftId ?? (await resolveContext().then((c) => (typeof c === 'string' ? null : c.shiftId)));
+          if (shiftId) await AsyncStorage.setItem(DRIVER_STOPPED_KEY, shiftId);
+        }
+        const known = driverCtxRef.current;
+        if (known) {
+          await stopTracking(known.driverId);
           return void sendStatus();
         }
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session) {
+          const { data: driver } = await supabase
+            .from('drivers')
+            .select('id')
+            .eq('user_id', session.user.id)
+            .limit(1)
+            .maybeSingle();
+          if (driver) {
+            await stopTracking(driver.id);
+            return void sendStatus();
+          }
+        }
+        // No session/driver — still stop the local task.
+        await stopTracking('');
+        void sendStatus();
+      } catch (e) {
+        void sendStatus(e instanceof Error ? e.message : 'Failed to stop tracking.');
       }
-      // No session/driver — still stop the local task.
-      await stopTracking('');
-      void sendStatus();
-    } catch (e) {
-      void sendStatus(e instanceof Error ? e.message : 'Failed to stop tracking.');
-    }
-  }, [sendStatus, showModal]);
+    },
+    [resolveContext, sendStatus, showModal]
+  );
 
   const onMessage = useCallback(
     async (event: WebViewMessageEvent) => {
@@ -369,10 +528,14 @@ export default function PortalScreen() {
         switch (msg.type) {
           case 'session':
             if (msg.access_token && msg.refresh_token) {
-              await supabase.auth.setSession({
-                access_token: msg.access_token,
-                refresh_token: msg.refresh_token,
-              });
+              const webAccess = msg.access_token;
+              const webRefresh = msg.refresh_token;
+              const userId = typeof msg.user_id === 'string' ? msg.user_id : null;
+              // One hand-over at a time (the portal can send several in a row).
+              sessionQueueRef.current = sessionQueueRef.current
+                .then(() => adoptSession(webAccess, webRefresh, userId))
+                .catch(() => {});
+              await sessionQueueRef.current;
             }
             // Remember which driver row the portal says is active (see driverCtxRef).
             if (msg.driver_id) {
@@ -394,13 +557,17 @@ export default function PortalScreen() {
           case 'signed-out':
             await forgetPushToken(portalOrigin);
             await handleStop();
-            await supabase.auth.signOut();
+            await AsyncStorage.removeItem(OWN_SESSION_KEY);
+            // Only this phone's sign-in. The default ('global') also ended the
+            // driver's other sign-ins — including the one they'd just made.
+            await supabase.auth.signOut({ scope: 'local' });
             break;
           case 'start-tracking':
             void handleStart();
             break;
           case 'stop-tracking':
-            void handleStop();
+            // "Stop sharing" on the Share Location page, or ending the shift.
+            void handleStop(true);
             break;
           case 'get-status':
             void sendStatus();
@@ -408,9 +575,14 @@ export default function PortalScreen() {
           case 'check-access': {
             // The portal's go-online page asks before starting a shift when the
             // fleet requires location (answers on the 'rovora-native-access' event).
+            // Only a problem that stops sharing blocks going online (1.0.5+).
             const problem = await checkLocationAccess();
             lastAccessRef.current = { access: problem ?? 'ok', at: new Date().toISOString() };
-            const reply = JSON.stringify({ requestId: msg.requestId ?? null, problem });
+            const reply = JSON.stringify({
+              requestId: msg.requestId ?? null,
+              problem: isBlocking(problem) ? problem : null,
+              suggestion: isBlocking(problem) ? null : problem,
+            });
             webViewRef.current?.injectJavaScript(
               `window.dispatchEvent(new CustomEvent('rovora-native-access', { detail: ${JSON.stringify(reply)} })); true;`
             );
@@ -421,7 +593,7 @@ export default function PortalScreen() {
         // ignore malformed messages
       }
     },
-    [handleStart, handleStop, remindIfOnShift, sendStatus, showModal, registerPush]
+    [adoptSession, handleStart, handleStop, remindIfOnShift, sendStatus, showModal, registerPush]
   );
 
   return (

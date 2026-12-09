@@ -25,15 +25,17 @@ const COPY: Record<ModalReason, { title: string; body: string; button: string; h
     title: 'Allow location access',
     body: "Rovora isn't allowed to use your location, so your fleet can't see you on the live map.",
     button: 'Allow location',
+    // "Only this time" expires when the app closes — then they'd be asked every shift.
     hint: IOS
-      ? `If Settings opens, tap Location and choose "${ALWAYS_LABEL}".`
-      : `If Settings opens, tap Permissions → Location and choose "${ALWAYS_LABEL}".`,
+      ? 'Choose "Allow While Using App" (not "Allow Once") so you\'re only asked this one time. If Settings opens, tap Location and choose "While Using the App" or "Always".'
+      : 'Choose "While using the app" (not "Only this time") so you\'re only asked this one time. If Settings opens, tap Permissions → Location and choose "Allow all the time".',
   },
+  // From here on sharing is already running — these are one-off suggestions.
   not_always: {
     title: `Set location to "${ALWAYS_LABEL}"`,
     body:
-      'Rovora can only see your location while the app is open on screen. ' +
-      'Your fleet loses you as soon as you switch apps or lock the phone.',
+      "You're sharing your location. Setting it to \"" + ALWAYS_LABEL + '" keeps sharing going more reliably ' +
+      'if your phone pauses Rovora to save battery.',
     button: IOS ? 'Open Settings' : 'Open location settings',
     hint: IOS
       ? `In Settings, tap Location and choose "${ALWAYS_LABEL}".`
@@ -41,7 +43,8 @@ const COPY: Record<ModalReason, { title: string; body: string; button: string; h
   },
   approximate: {
     title: `Turn on ${PRECISE_LABEL}`,
-    body: 'Rovora only has your approximate location, so your position on the live map can be off by kilometres.',
+    body:
+      "You're sharing your location, but only your approximate position — on the live map you can be off by kilometres.",
     button: IOS ? 'Open Settings' : 'Open location settings',
     hint: IOS
       ? `In Settings, tap Location and switch on "${PRECISE_LABEL}".`
@@ -58,10 +61,12 @@ interface Props {
 }
 
 /**
- * Shown when the driver starts sharing (going online starts it) but the phone
- * isn't set up for background tracking, and again while they're on shift
- * without sharing. Doubles as the prominent disclosure Google Play / the App
- * Store require before asking for background location.
+ * Shown when the driver starts sharing (going online starts it) but location
+ * is off or not allowed — then nothing can be shared until it's fixed — and as
+ * an occasional suggestion when sharing runs without "all the time" or precise
+ * location. Also when a driver who switched sharing off is still on shift.
+ * Doubles as the prominent disclosure Google Play / the App Store require
+ * before asking for background location.
  */
 export default function LocationAccessModal({ reason, fixing, onFix, onDismiss }: Props) {
   // Keep the last content on screen while the modal fades out.
