@@ -10,6 +10,7 @@
 import { cache } from 'react';
 import { createClient } from '@/lib/supabase/server';
 import {
+  type BillingInterval,
   type Plan,
   type PaidPlan,
   type FleetBilling,
@@ -132,5 +133,46 @@ export const getFleetBilling = cache(async (organizationId: string): Promise<Fle
     requiredPlan,
     overLimit,
     locked,
+  };
+});
+
+/** How the fleet's subscription bills, as last mirrored from Stripe. */
+export interface BillingTerms {
+  interval: BillingInterval;
+  /** The fleet cancelled; the plan runs until `periodEnd` and then stops. */
+  cancelAtPeriodEnd: boolean;
+  /** End of the paid period (the renewal date), ISO, or null. */
+  periodEnd: string | null;
+  /** A live Stripe subscription exists, so plan changes are made in place and charged at once. */
+  hasSubscription: boolean;
+}
+
+const LIVE_SUBSCRIPTION = ['active', 'trialing', 'past_due'];
+
+/**
+ * Read the fleet's billing terms. Kept apart from getFleetBilling (which gates
+ * the dashboard) so a database without the annual-billing migration still
+ * works: the newer columns are read best-effort and default to monthly.
+ */
+export const getBillingTerms = cache(async (organizationId: string): Promise<BillingTerms> => {
+  const supabase = await createClient();
+  const base = 'current_period_end, stripe_subscription_id, subscription_status';
+  const full = await supabase
+    .from('organizations')
+    .select(`${base}, billing_interval, cancel_at_period_end`)
+    .eq('id', organizationId)
+    .maybeSingle();
+  const row = (
+    full.error
+      ? (await supabase.from('organizations').select(base).eq('id', organizationId).maybeSingle()).data
+      : full.data
+  ) as Record<string, unknown> | null;
+
+  return {
+    interval: row?.billing_interval === 'year' ? 'year' : 'month',
+    cancelAtPeriodEnd: row?.cancel_at_period_end === true,
+    periodEnd: (row?.current_period_end as string | null | undefined) ?? null,
+    hasSubscription:
+      !!row?.stripe_subscription_id && LIVE_SUBSCRIPTION.includes((row?.subscription_status as string | null) ?? ''),
   };
 });

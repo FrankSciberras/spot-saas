@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { requireRole } from '@/lib/auth/session';
 import { createClient } from '@/lib/supabase/server';
-import { getFleetBilling } from '@/lib/billing/fleet-billing';
+import { getBillingTerms, getFleetBilling } from '@/lib/billing/fleet-billing';
 import { getPlans } from '@/lib/billing/plans-data';
 import { getPlanDef } from '@/lib/billing/plans';
 import { isStripeEnabled } from '@/lib/billing/stripe';
@@ -24,9 +24,10 @@ export default async function BillingPage({
 }) {
   const user = await requireRole(['admin', 'staff']);
   const supabase = await createClient();
-  const [plans, billing, { data: org }, { checkout }] = await Promise.all([
+  const [plans, billing, terms, { data: org }, { checkout }] = await Promise.all([
     getPlans(),
     getFleetBilling(user.organization_id),
+    getBillingTerms(user.organization_id),
     supabase
       .from('organizations')
       .select('stripe_customer_id')
@@ -39,6 +40,7 @@ export default async function BillingPage({
   // Show plan NAMES ("Pro"), never internal keys ("growth").
   const nameOf = (key: string) => getPlanDef(plans, key)?.name ?? key;
   const planName = nameOf(billing.plan);
+  const yearly = !billing.onTrial && terms.interval === 'year';
 
   let heading: string;
   let sub: string;
@@ -56,8 +58,15 @@ export default async function BillingPage({
     heading = `You're using Rovora free`;
     sub = `${billing.trialDaysLeft} free day${billing.trialDaysLeft === 1 ? '' : 's'} left. No card needed until you choose to upgrade.`;
   } else {
+    const on = (iso: string) =>
+      new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Malta' });
     heading = `You're on the ${planName} plan`;
-    sub = `Manage ${user.organization_name}'s subscription.`;
+    sub =
+      terms.cancelAtPeriodEnd && terms.periodEnd
+        ? `${user.organization_name}'s plan is cancelled and stays active until ${on(terms.periodEnd)}.`
+        : yearly && terms.periodEnd
+          ? `Paid yearly · renews on ${on(terms.periodEnd)}.`
+          : `Manage ${user.organization_name}'s subscription.`;
   }
 
   return (
@@ -85,6 +94,7 @@ export default async function BillingPage({
         <div className={styles.statusBar}>
           <span className={styles.chip}>
             Plan: <strong>{billing.onTrial ? 'Free' : planName}</strong>
+            {yearly && ' · paid yearly'}
           </span>
           <span className={styles.chip}>
             Drivers: <strong>{billing.drivers}</strong>
@@ -106,6 +116,8 @@ export default async function BillingPage({
           isAdmin={isAdmin}
           canManageBilling={canManageBilling}
           vehicles={billing.vehicles}
+          currentInterval={billing.onTrial ? 'month' : terms.interval}
+          hasSubscription={terms.hasSubscription}
         />
 
         {!billing.locked && (

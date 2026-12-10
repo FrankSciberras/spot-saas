@@ -260,6 +260,16 @@ function cents(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+/** Display a euro amount: whole euros without decimals, otherwise two (€9, €28.80, €1027.20). */
+export function euro(n: number): string {
+  return `€${Number.isInteger(n) ? n : n.toFixed(2)}`;
+}
+
+/** What a yearly charge works out to per month, to the cent (€480 → €40). */
+export function perMonthOf(annual: number): number {
+  return cents(annual / 12);
+}
+
 /** Can this plan be bought yearly? Custom plans and plans without a yearly price can't. */
 export function offersAnnual(plan: PlanDef): boolean {
   return !plan.isCustom && plan.annualPriceAmount != null && plan.annualPriceAmount > 0;
@@ -307,6 +317,28 @@ export function annualSavingFor(plan: PlanDef, vehicles: number): number | null 
   const annual = annualPriceFor(plan, vehicles);
   if (annual == null) return null;
   return cents(monthlyPriceFor(plan, vehicles) * 12 - annual);
+}
+
+/**
+ * The smallest yearly discount any plan gives, as a whole percent rounded
+ * down. Base prices and extra-vehicle prices both count, so a "Save N% or
+ * more" label built from it is true for every plan and every fleet size.
+ * null when no plan can be bought yearly.
+ */
+export function minAnnualDiscountPercent(plans: PlanDef[]): number | null {
+  let min: number | null = null;
+  for (const p of plans) {
+    if (!offersAnnual(p) || p.priceAmount <= 0) continue;
+    const ratios = [(p.annualPriceAmount as number) / (p.priceAmount * 12)];
+    const perVehicle = annualPerVehiclePrice(p);
+    if (p.perVehiclePrice && perVehicle != null) ratios.push(perVehicle / (p.perVehiclePrice * 12));
+    for (const r of ratios) {
+      // The epsilon stops 336 / 420 (0.8 in floating point) landing on 19%.
+      const pct = Math.floor((1 - r) * 100 + 1e-9);
+      min = min == null ? pct : Math.min(min, pct);
+    }
+  }
+  return min;
 }
 
 /** True when a plan is wired to Stripe (an explicit price or a product to resolve). */

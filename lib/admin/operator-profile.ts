@@ -57,6 +57,12 @@ export interface OperatorProfile {
   planColor: string;
   /** Flat monthly rate for the plan, EUR (0 for trial). */
   planPrice: number;
+  /** How Stripe bills them (monthly when there's no subscription). */
+  billingInterval: 'month' | 'year';
+  /** What each bill comes to, EUR (plan + extra vehicles, list price), or null when unknown. */
+  billingCharge: number | null;
+  /** They cancelled; the plan runs to `renewsAt` and then stops. */
+  cancelAtPeriodEnd: boolean;
   capLabel: string | null;
   maxDrivers: number | null;
   maxVehicles: number | null;
@@ -130,7 +136,7 @@ export async function getOperatorProfile(organizationId: string): Promise<Operat
   const org = orgRaw as OrgRow | null;
   if (!org) return null;
 
-  const [{ data: memsRaw }, { data: driversRaw }, { data: vehiclesRaw }, { data: modRaw }] =
+  const [{ data: memsRaw }, { data: driversRaw }, { data: vehiclesRaw }, { data: modRaw }, { data: termsRaw }] =
     await Promise.all([
       admin.from('memberships').select('user_id, role').eq('organization_id', organizationId),
       admin
@@ -144,7 +150,17 @@ export async function getOperatorProfile(organizationId: string): Promise<Operat
         .eq('organization_id', organizationId)
         .order('registration_number', { ascending: true }),
       admin.from('org_modules').select('module_key, is_enabled').eq('organization_id', organizationId),
+      // Mirrored from Stripe; separate so the profile loads before the
+      // annual-billing migration has run (data is then null).
+      admin
+        .from('organizations')
+        .select('billing_interval, billing_amount_cents, cancel_at_period_end')
+        .eq('id', organizationId)
+        .maybeSingle(),
     ]);
+  const terms = termsRaw as
+    | { billing_interval: string | null; billing_amount_cents: number | null; cancel_at_period_end: boolean | null }
+    | null;
 
   const mems = (memsRaw as { user_id: string; role: string }[] | null) ?? [];
   const driverRows =
@@ -222,6 +238,14 @@ export async function getOperatorProfile(organizationId: string): Promise<Operat
   const planRow = planRows.find((p) => p.key === planKey);
   const planPrice = planRow ? Number(planRow.price_amount) || 0 : 0;
   const isPaying = planKey !== 'trial' && org.status !== 'cancelled';
+  const billingInterval = terms?.billing_interval === 'year' ? 'year' : 'month';
+  const chargeCents = terms?.billing_amount_cents ?? null;
+  const billingCharge = chargeCents != null ? chargeCents / 100 : null;
+  // Stripe's amount when known (a yearly charge ÷ 12), else the plan's list price.
+  const monthly =
+    chargeCents == null
+      ? planPrice
+      : Math.round(billingInterval === 'year' ? chargeCents / 12 : chargeCents) / 100;
 
   return {
     id: org.id,
@@ -232,11 +256,14 @@ export async function getOperatorProfile(organizationId: string): Promise<Operat
     planName: planRow?.name ?? (planKey === 'trial' ? 'Trial' : planKey),
     planColor: planRow?.color ?? 'var(--text-2)',
     planPrice,
+    billingInterval,
+    billingCharge,
+    cancelAtPeriodEnd: terms?.cancel_at_period_end === true,
     capLabel: planRow?.cap_label ?? null,
     maxDrivers: planRow?.max_drivers ?? null,
     maxVehicles: planRow?.max_vehicles ?? null,
     isPaying,
-    mrr: isPaying && org.status === 'active' ? planPrice : 0,
+    mrr: isPaying && org.status === 'active' ? monthly : 0,
     subscriptionStatus: org.subscription_status,
     renewsAt: org.current_period_end ?? nextRenewal(org.plan_activated_at ?? org.created_at),
     trialStartedAt: org.trial_started_at,

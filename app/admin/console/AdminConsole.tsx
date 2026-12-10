@@ -801,7 +801,7 @@ const BillingPage = ({ data, query }: { data: AdminData; query: string }) => {
                       </OpLink>
                     </td>
                     <td style={ap.td}><PlanBadge plan={b.plan} /></td>
-                    <td style={{ ...ap.td, textAlign: 'right' }}><span className="mono tnum" style={{ fontSize: 13, color: 'var(--text-1)', fontWeight: 500 }}>{fmtEUR(b.amount, { decimals: 0 })}<span style={{ fontSize: 11, color: 'var(--text-3)' }}> /mo</span></span></td>
+                    <td style={{ ...ap.td, textAlign: 'right' }}><span className="mono tnum" style={{ fontSize: 13, color: 'var(--text-1)', fontWeight: 500 }}>{fmtEUR(b.charge, { decimals: 0 })}<span style={{ fontSize: 11, color: 'var(--text-3)' }}>{b.interval === 'year' ? ' /yr' : ' /mo'}</span></span></td>
                     <td style={ap.td}><span style={{ fontSize: 11, fontFamily: 'Geist Mono, monospace', color: sc.color, background: sc.bg, padding: '2px 8px', borderRadius: 5, textTransform: 'uppercase' }}>{sc.label}</span></td>
                     <td style={ap.td}><span className="mono tnum" style={{ fontSize: 12, color: 'var(--text-2)' }}>{fmtDate(b.renewsAt)}</span></td>
                     <td style={{ ...ap.td, textAlign: 'right' }}>

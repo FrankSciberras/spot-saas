@@ -58,8 +58,9 @@ export async function activatePlanAction(
   // Don't let a fleet pick a plan too small for its current usage.
   const [plans, billing] = await Promise.all([getPlans(), getFleetBilling(orgId)]);
   if (planRank(plans, plan) < planRank(plans, billing.requiredPlan)) {
+    const requiredName = getPlanDef(plans, billing.requiredPlan)?.name ?? billing.requiredPlan;
     return {
-      error: `Your fleet has ${billing.drivers} drivers and ${billing.vehicles} vehicles — that needs the ${billing.requiredPlan} plan or higher.`,
+      error: `Your fleet has ${billing.drivers} drivers and ${billing.vehicles} vehicles — that needs the ${requiredName} plan or higher.`,
     };
   }
 

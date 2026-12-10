@@ -1,9 +1,18 @@
 import Link from 'next/link';
 import { requireRole } from '@/lib/auth/session';
 import FleetShell from '@/components/fleet/FleetShell';
-import { getFleetBilling } from '@/lib/billing/fleet-billing';
+import { getBillingTerms, getFleetBilling } from '@/lib/billing/fleet-billing';
 import { getPlans } from '@/lib/billing/plans-data';
-import { getPlanDef, monthlyPriceFor, type PlanDef } from '@/lib/billing/plans';
+import {
+  annualPerVehiclePrice,
+  annualPriceFor,
+  euro,
+  getPlanDef,
+  monthlyPriceFor,
+  offersAnnual,
+  perMonthOf,
+  type PlanDef,
+} from '@/lib/billing/plans';
 import { listFleetInvoices, hasBillingAccount } from '@/lib/billing/invoices';
 import ManageBillingButton from './ManageBillingButton';
 import styles from './fleetBilling.module.css';
@@ -27,11 +36,9 @@ function fmtDate(iso: string | null): string {
   return new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
 }
 
-const euro = (n: number) => `€${Number.isInteger(n) ? n : n.toFixed(2)}`;
-
 /**
  * A usage meter row: used vs cap (null cap = unlimited). `included` marks how
- * many are covered by the plan price; the rest are billed per unit.
+ * many are covered by the plan price; the rest are billed per unit, every `unit`.
  */
 function Meter({
   label,
@@ -39,12 +46,14 @@ function Meter({
   cap,
   included,
   perUnit,
+  unit = '/ mo',
 }: {
   label: string;
   used: number;
   cap: number | null;
   included?: number | null;
   perUnit?: number | null;
+  unit?: string;
 }) {
   const unlimited = cap === null;
   const showIncluded = included != null && !unlimited && cap > 0 && included < cap;
@@ -70,9 +79,9 @@ function Meter({
         <div className={styles.meterNote}>
           {included} included in your plan
           {extra > 0
-            ? ` · ${extra} extra${perUnit ? ` × ${euro(perUnit)} / mo` : ''}`
+            ? ` · ${extra} extra${perUnit ? ` × ${euro(perUnit)} ${unit}` : ''}`
             : perUnit
-              ? ` · extra ones ${euro(perUnit)} / mo each`
+              ? ` · extra ones ${euro(perUnit)} ${unit} each`
               : ''}
         </div>
       )}
@@ -83,10 +92,11 @@ function Meter({
 export default async function FleetBillingPage() {
   const user = await requireRole(['admin', 'staff']);
   const isAdmin = user.role === 'admin';
-  const [plans, billing, invoices] = await Promise.all([
+  const [plans, billing, invoices, terms] = await Promise.all([
     getPlans(),
     getFleetBilling(user.organization_id),
     listFleetInvoices(user.organization_id),
+    getBillingTerms(user.organization_id),
   ]);
   const hasStripeCustomer = invoices.length > 0 || (await hasBillingAccount(user.organization_id));
 
@@ -103,35 +113,53 @@ export default async function FleetBillingPage() {
 
   // Hero copy.
   const planTitle = billing.onTrial ? 'Free period' : currentDef?.name ?? billing.plan;
-  // Real monthly total = plan price + vehicles beyond what it includes.
+  const selfServe = !billing.onTrial && !!currentDef && !currentDef.isCustom;
+  // Yearly when Stripe says so and the plan has yearly prices to show.
+  const yearly = selfServe && terms.interval === 'year' && offersAnnual(currentDef!);
+  const unit = yearly ? '/ yr' : '/ mo';
+  // Total = plan price + vehicles beyond what it includes, per month or per year.
+  // On yearly that's what the next renewal charges for today's vehicle count.
   const perVehicle = (d?: PlanDef) =>
-    d && !d.isCustom && d.includedVehicles != null && d.perVehiclePrice ? d.perVehiclePrice : null;
+    d && !d.isCustom && d.includedVehicles != null && d.perVehiclePrice
+      ? yearly
+        ? annualPerVehiclePrice(d)
+        : d.perVehiclePrice
+      : null;
   const extraVehicles = (d?: PlanDef) =>
     perVehicle(d) != null ? Math.max(0, billing.vehicles - (d!.includedVehicles ?? 0)) : 0;
-  const billsMonthly = !billing.onTrial && !!currentDef && !currentDef.isCustom;
-  const priceLabel = billing.onTrial
-    ? 'Free'
-    : billsMonthly
-      ? euro(monthlyPriceFor(currentDef!, billing.vehicles))
-      : currentDef?.priceLabel ?? '—';
-  const priceUnit = billing.onTrial ? 'for now' : billsMonthly ? '/ mo' : currentDef?.priceUnit ?? '';
-  const breakdown = billsMonthly
+  const basePrice = (d: PlanDef) => (yearly ? (d.annualPriceAmount as number) : d.priceAmount);
+  const total = selfServe
+    ? yearly
+      ? (annualPriceFor(currentDef!, billing.vehicles) as number)
+      : monthlyPriceFor(currentDef!, billing.vehicles)
+    : 0;
+  const priceLabel = billing.onTrial ? 'Free' : selfServe ? euro(total) : currentDef?.priceLabel ?? '—';
+  const priceUnit = billing.onTrial ? 'for now' : selfServe ? unit : currentDef?.priceUnit ?? '';
+  const trialYearly = recommendedDef ? annualPriceFor(recommendedDef, billing.vehicles) : null;
+  const breakdown = selfServe
     ? extraVehicles(currentDef) > 0
-      ? `${euro(currentDef!.priceAmount)} plan (${currentDef!.includedVehicles} vehicles included) + ${extraVehicles(currentDef)} extra vehicle${extraVehicles(currentDef) === 1 ? '' : 's'} × ${euro(perVehicle(currentDef)!)}`
+      ? `${euro(basePrice(currentDef!))} plan (${currentDef!.includedVehicles} vehicles included) + ${extraVehicles(currentDef)} extra vehicle${extraVehicles(currentDef) === 1 ? '' : 's'} × ${euro(perVehicle(currentDef)!)}`
       : currentDef!.includedVehicles != null
-        ? `Includes ${currentDef!.includedVehicles} vehicles${perVehicle(currentDef) ? ` · ${euro(perVehicle(currentDef)!)} / mo per extra vehicle` : ''}`
+        ? `Includes ${currentDef!.includedVehicles} vehicles${perVehicle(currentDef) ? ` · ${euro(perVehicle(currentDef)!)} ${unit} per extra vehicle` : ''}`
         : null
     : billing.onTrial && recommendedDef && !recommendedDef.isCustom
-      ? `On ${recommendedDef.name} your ${billing.vehicles} vehicle${billing.vehicles === 1 ? '' : 's'} would be ${euro(monthlyPriceFor(recommendedDef, billing.vehicles))} / mo`
+      ? `On ${recommendedDef.name} your ${billing.vehicles} vehicle${billing.vehicles === 1 ? '' : 's'} would be ${euro(monthlyPriceFor(recommendedDef, billing.vehicles))} / mo${trialYearly != null ? `, or ${euro(trialYearly)} a year if you pay yearly` : ''}`
       : null;
 
+  const periodEnd = terms.periodEnd ? fmtDate(terms.periodEnd) : null;
   const subline = billing.onTrial
     ? billing.trialExpired
       ? 'Your free period has ended — choose a plan to keep managing your fleet.'
       : `${billing.trialDaysLeft} free day${billing.trialDaysLeft === 1 ? '' : 's'} left · ends ${fmtDate(billing.trialEndsAt)}`
     : paused
       ? `This fleet has been ${billing.status}. Choose a plan to reactivate it.`
-      : 'Billed monthly · active subscription';
+      : terms.cancelAtPeriodEnd
+        ? `Cancelled · your plan stays active until ${periodEnd ?? 'the end of the period you paid for'}`
+        : yearly
+          ? `Billed yearly${periodEnd ? ` · renews on ${periodEnd}` : ''} · works out to ${euro(perMonthOf(total))} / mo`
+          : terms.hasSubscription && periodEnd
+            ? `Billed monthly · next payment on ${periodEnd}`
+            : 'Billed monthly · active subscription';
 
   // Which features to show: current plan, or the recommended one during trial.
   const featureDef = currentDef ?? recommendedDef;
@@ -237,7 +265,14 @@ export default async function FleetBillingPage() {
                 cap={limitDef?.maxVehicles ?? null}
                 included={limitDef && !limitDef.isCustom ? limitDef.includedVehicles : null}
                 perUnit={perVehicle(limitDef)}
+                unit={unit}
               />
+              {yearly && (
+                <div style={{ marginTop: 14, fontSize: 12.5, lineHeight: 1.5, color: 'var(--text-3)' }}>
+                  On yearly billing, a vehicle you add is charged straight away for the rest of your year.
+                  Vehicles you remove come off at your renewal{periodEnd ? ` on ${periodEnd}` : ''}.
+                </div>
+              )}
               {billing.overLimit && recommendedDef && (
                 <div style={{ marginTop: 16, fontSize: 12.5, color: 'var(--warn)' }}>
                   You’ve outgrown this plan — the {recommendedDef.name} plan or higher is needed for your fleet size.

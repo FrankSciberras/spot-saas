@@ -2,8 +2,18 @@
 
 import { Fragment, useState } from 'react';
 import Link from 'next/link';
-import type { PlanDef } from '@/lib/billing/plans';
-import { monthlyPriceFor, planAllowsVehicles } from '@/lib/billing/plans';
+import type { BillingInterval, PlanDef } from '@/lib/billing/plans';
+import {
+  annualPerVehiclePrice,
+  annualPriceFor,
+  annualSavingFor,
+  euro,
+  minAnnualDiscountPercent,
+  monthlyPriceFor,
+  offersAnnual,
+  perMonthOf,
+  planAllowsVehicles,
+} from '@/lib/billing/plans';
 import { START_TRIAL } from './links';
 
 const Check = () => (
@@ -29,17 +39,21 @@ type CmpVal = boolean | string;
 
 const fmtIncluded = (p: PlanDef): CmpVal =>
   p.isCustom ? 'Custom' : p.includedVehicles == null ? '∞' : String(p.includedVehicles);
-const fmtPerVehicle = (p: PlanDef): CmpVal =>
-  p.isCustom ? 'Volume' : p.perVehiclePrice == null ? '—' : `€${p.perVehiclePrice}`;
+const fmtPerVehicle = (p: PlanDef, yearly: boolean): CmpVal => {
+  if (p.isCustom) return 'Volume';
+  if (p.perVehiclePrice == null) return '—';
+  const perYear = yearly && offersAnnual(p) ? annualPerVehiclePrice(p) : null;
+  return perYear != null ? `${euro(perYear)} / yr` : `${euro(p.perVehiclePrice)} / mo`;
+};
 const fmtVehicleLimit = (p: PlanDef): CmpVal =>
   p.isCustom || p.maxVehicles == null ? 'Unlimited' : String(p.maxVehicles);
 
 /** Rows whose values come straight from the catalogue, keyed by plan id. */
-function vehicleTeamRows(plans: PlanDef[]): { label: string; vals: Record<string, CmpVal> }[] {
+function vehicleTeamRows(plans: PlanDef[], yearly: boolean): { label: string; vals: Record<string, CmpVal> }[] {
   const mk = (fn: (p: PlanDef) => CmpVal) => Object.fromEntries(plans.map((p) => [p.id, fn(p)]));
   return [
     { label: 'Vehicles included', vals: mk(fmtIncluded) },
-    { label: 'Price per extra vehicle', vals: mk(fmtPerVehicle) },
+    { label: 'Price per extra vehicle', vals: mk((p) => fmtPerVehicle(p, yearly)) },
     { label: 'Vehicle limit', vals: mk(fmtVehicleLimit) },
     { label: 'Team members', vals: mk(() => 'Unlimited') },
     { label: 'Free driver app', vals: mk(() => true) },
@@ -79,8 +93,8 @@ const FEATURE_GROUPS: { group: string; rows: { label: string; vals: Record<strin
 ];
 
 /** Full comparison matrix: catalogue-derived vehicle rows + static feature rows. */
-function buildCompare(plans: PlanDef[]) {
-  return [{ group: 'Vehicles & team', rows: vehicleTeamRows(plans) }, ...FEATURE_GROUPS];
+function buildCompare(plans: PlanDef[], yearly: boolean) {
+  return [{ group: 'Vehicles & team', rows: vehicleTeamRows(plans, yearly) }, ...FEATURE_GROUPS];
 }
 
 function Cell({ v }: { v: CmpVal | undefined }) {
@@ -90,31 +104,61 @@ function Cell({ v }: { v: CmpVal | undefined }) {
 }
 
 /**
- * Interactive pricing — an operator drags/steps the vehicle count and every
- * self-serve plan's monthly price updates live (base + per-vehicle add-on). The
- * plan that fits the chosen count for the lowest price is flagged "Best value".
- * Custom-priced tiers (Enterprise) render as a contact band below the grid, and
- * a full feature comparison table sits underneath.
+ * Interactive pricing — an operator picks monthly or annual billing and
+ * drags/steps the vehicle count, and every self-serve plan's price updates
+ * live (base + per-vehicle add-on; annual shows the yearly charge beside what
+ * it works out to per month). The plan that fits the chosen count for the
+ * lowest price is flagged "Best value" (a tie goes to the bigger plan, so
+ * Fleet takes over from Pro at 34 vehicles). Past every self-serve cap the
+ * Enterprise band is recommended instead. Custom-priced tiers render as a
+ * contact band below the grid, and a full feature comparison table sits
+ * underneath.
  */
 export default function PricingPlans({ plans }: { plans: PlanDef[] }) {
   const [vehicles, setVehicles] = useState(1);
+  const [period, setPeriod] = useState<BillingInterval>('month');
 
   const cardPlans = plans.filter((p) => !p.isCustom);
   const customPlans = plans.filter((p) => p.isCustom);
 
-  // Lowest-priced self-serve plan whose hard cap allows this many vehicles.
+  // "Save N% or more" — the smallest discount any plan gives, so it's true for all.
+  const savePercent = minAnnualDiscountPercent(plans);
+  const yearly = period === 'year' && savePercent != null;
+  const priceOf = (p: PlanDef) => (yearly ? annualPriceFor(p, vehicles) : monthlyPriceFor(p, vehicles));
+
+  // Lowest-priced self-serve plan whose hard cap allows this many vehicles;
+  // on a tie the bigger plan wins (same money, more included).
   const eligible = cardPlans
     .filter((p) => planAllowsVehicles(p, vehicles))
-    .map((p) => ({ id: p.id, price: monthlyPriceFor(p, vehicles) }))
-    .sort((a, b) => a.price - b.price);
+    .flatMap((p) => {
+      const price = priceOf(p);
+      return price == null ? [] : [{ id: p.id, rank: p.sortOrder, price }];
+    })
+    .sort((a, b) => (Math.abs(a.price - b.price) < 0.005 ? b.rank - a.rank : a.price - b.price));
   const bestValueId = eligible[0]?.id ?? null;
-  const compare = buildCompare(plans);
+  // Bigger than every self-serve plan allows → Enterprise.
+  const needsCustom = cardPlans.length > 0 && !cardPlans.some((p) => planAllowsVehicles(p, vehicles));
+  const selfServeCap = Math.max(0, ...cardPlans.map((p) => p.maxVehicles ?? 0));
+  const compare = buildCompare(plans, yearly);
 
   const clamp = (n: number) => Math.max(MIN_V, Math.min(MAX_V, n));
 
   return (
     <>
       <div className="calc reveal">
+        {savePercent != null && (
+          <div className="bill-toggle-row">
+            <div className="bill-toggle" role="radiogroup" aria-label="Billing period">
+              <button type="button" role="radio" aria-checked={!yearly} className={`bill-opt${!yearly ? ' on' : ''}`} onClick={() => setPeriod('month')}>
+                Monthly
+              </button>
+              <button type="button" role="radio" aria-checked={yearly} className={`bill-opt${yearly ? ' on' : ''}`} onClick={() => setPeriod('year')}>
+                Annual
+              </button>
+            </div>
+            {savePercent > 0 && <span className="bill-save">Save {savePercent}% or more</span>}
+          </div>
+        )}
         <div className="calc-head">
           <span className="calc-q">How many vehicles do you run?</span>
           <div className="calc-stepper">
@@ -133,12 +177,26 @@ export default function PricingPlans({ plans }: { plans: PlanDef[] }) {
           aria-label="Number of vehicles"
         />
         <div className="calc-scale"><span>{MIN_V}</span><span>{MAX_V}+</span></div>
+        {needsCustom && customPlans[0] && (
+          <div className="calc-ent">
+            <span>
+              Over {selfServeCap} vehicles, <b>{customPlans[0].name}</b> fits best — custom volume pricing for your fleet.
+            </span>
+            <a className="btn btn-primary" href={customPlans[0].ctaHref ?? '/contact'}>{customPlans[0].ctaLabel ?? 'Talk to us'}</a>
+          </div>
+        )}
       </div>
 
       <div className="price-grid reveal-stagger">
         {cardPlans.map((plan) => {
           const allowed = planAllowsVehicles(plan, vehicles);
-          const price = monthlyPriceFor(plan, vehicles);
+          // A plan without a yearly price keeps showing its monthly one.
+          const annual = yearly ? annualPriceFor(plan, vehicles) : null;
+          const showYearly = annual != null;
+          const price = annual ?? monthlyPriceFor(plan, vehicles);
+          const base = showYearly ? (plan.annualPriceAmount as number) : plan.priceAmount;
+          const perVehicle = showYearly ? annualPerVehiclePrice(plan) : plan.perVehiclePrice;
+          const saving = showYearly ? annualSavingFor(plan, vehicles) : null;
           const extra = plan.includedVehicles != null && plan.perVehiclePrice != null
             ? Math.max(0, vehicles - plan.includedVehicles)
             : 0;
@@ -154,17 +212,26 @@ export default function PricingPlans({ plans }: { plans: PlanDef[] }) {
 
               <div className="pprice">
                 {allowed ? (
-                  <><span className="amt">€{price}</span><span className="per">/ mo</span></>
+                  <><span className="amt">{euro(price)}</span><span className="per">{showYearly ? '/ yr' : '/ mo'}</span></>
                 ) : (
                   <span className="amt amt-na">Too many cars</span>
                 )}
               </div>
 
+              {/* Annual: the yearly charge beside what it works out to a month. */}
+              {allowed && showYearly && (
+                <div className="pequiv">
+                  {euro(perMonthOf(price))} / mo, billed yearly
+                  {saving != null && saving > 0 && <> · <b>save {euro(saving)}</b></>}
+                </div>
+              )}
+              {allowed && yearly && !showYearly && <div className="pequiv">Monthly billing only</div>}
+
               {/* Live breakdown of how the price was reached. */}
               {allowed && (
                 <div className="pbreak">
-                  {extra > 0 ? (
-                    <>€{plan.priceAmount} base + {extra} × €{plan.perVehiclePrice}</>
+                  {extra > 0 && perVehicle != null ? (
+                    <>{euro(base)} base + {extra} × {euro(perVehicle)}</>
                   ) : plan.includedVehicles != null ? (
                     <>{plan.includedVehicles} vehicles included</>
                   ) : (
@@ -193,8 +260,9 @@ export default function PricingPlans({ plans }: { plans: PlanDef[] }) {
       </div>
 
       {customPlans.map((plan) => (
-        <div className="ent-band reveal" key={plan.id}>
+        <div className={`ent-band reveal${needsCustom ? ' ent-rec' : ''}`} key={plan.id}>
           <div className="ent-main">
+            {needsCustom && <div className="ent-tag">Recommended for your fleet</div>}
             <div className="ent-name">{plan.name}</div>
             {plan.blurb && <div className="ent-desc">{plan.blurb}</div>}
             <ul className="ent-feat">

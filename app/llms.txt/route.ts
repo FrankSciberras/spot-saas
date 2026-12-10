@@ -2,6 +2,7 @@ import { SITE_URL } from '@/lib/seo';
 import { FEATURES, featureHref } from '@/components/marketing/links';
 import { BLOG_POSTS, blogHref } from '@/components/marketing/blog/posts';
 import { getPublicPlans } from '@/lib/billing/plans-data';
+import { annualPerVehiclePrice, euro, minAnnualDiscountPercent, offersAnnual } from '@/lib/billing/plans';
 import { getTrialCopy } from '@/lib/billing/trial-offer-data';
 
 // /llms.txt — a plain-text briefing for AI assistants (ChatGPT, Claude,
@@ -24,11 +25,19 @@ export async function GET() {
     : '';
 
   const planLines = priced.map((p) => {
+    const yearly = offersAnnual(p);
+    const perYear = yearly ? annualPerVehiclePrice(p) : null;
     const extras = p.perVehiclePrice
-      ? `, ${p.includedVehicles ?? 0} vehicles included, then €${p.perVehiclePrice} per extra vehicle${p.maxVehicles ? ` (up to ${p.maxVehicles})` : ''}`
+      ? `, ${p.includedVehicles ?? 0} vehicles included, then €${p.perVehiclePrice} per extra vehicle per month${perYear != null ? ` (${euro(perYear)} per year)` : ''}${p.maxVehicles ? `, up to ${p.maxVehicles} vehicles` : ''}`
       : p.maxVehicles ? `, up to ${p.maxVehicles} vehicles` : '';
-    return `- ${p.name}: €${p.priceAmount}/month${extras}`;
+    const price = yearly ? `€${p.priceAmount}/month or ${euro(p.annualPriceAmount as number)}/year` : `€${p.priceAmount}/month`;
+    return `- ${p.name}: ${price}${extras}`;
   });
+  const savePercent = minAnnualDiscountPercent(plans);
+  const billedLine =
+    savePercent != null && savePercent > 0
+      ? `billed monthly, or yearly to save ${savePercent}% or more`
+      : 'billed monthly';
   if (custom.length) planLines.push(`- ${custom.map((p) => p.name).join(', ')}: custom pricing for larger fleets (contact sales)`);
 
   const body = `# Rovora
@@ -40,7 +49,7 @@ Key facts:
 - What it replaces: spreadsheets, WhatsApp groups and paper logs for shifts, servicing, damage and driver pay.
 - Driver pay: weekly settlements that combine Uber, Bolt and cash earnings with commissions, fees, tips, adjustments and tax deductions into one payable figure per driver, exported as PDF.
 - Live tracking uses the drivers' phones — no GPS hardware to install.
-- ${trial.freeLabel}, no card required.${promo} Prices in EUR, excluding VAT, billed monthly; cancel anytime.
+- ${trial.freeLabel}, no card required.${promo} Prices in EUR, excluding VAT, ${billedLine}; cancel anytime.
 - Data: encrypted and EU-hosted, with GDPR data rights built in; operators can export their data at any time.
 - Company: Rovora, Victoria, Gozo, Malta (VAT MT29253436). Contact: hello@rovora.eu
 

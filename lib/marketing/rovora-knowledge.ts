@@ -13,7 +13,14 @@
 // =============================================================================
 
 import type { PlanDef } from '@/lib/billing/plans';
-import { monthlyPriceFor } from '@/lib/billing/plans';
+import {
+  annualPerVehiclePrice,
+  annualPriceFor,
+  euro,
+  minAnnualDiscountPercent,
+  monthlyPriceFor,
+  offersAnnual,
+} from '@/lib/billing/plans';
 import { DEFAULT_TRIAL_COPY, promoHeadline, type TrialCopy } from '@/lib/billing/trial-offer';
 
 export const SALES_EMAIL = 'hello@rovora.eu';
@@ -50,18 +57,46 @@ function renderPlans(plans: PlanDef[]): string {
       if (p.billingNote) lines.push(`Billing: ${p.billingNote}`);
       if (p.capLabel) lines.push(`Capacity: ${p.capLabel}`);
 
-      // Worked per-vehicle examples so the bot can quote real monthly totals.
+      if (offersAnnual(p)) {
+        const perYear = annualPerVehiclePrice(p);
+        lines.push(
+          `Paying yearly: ${euro(p.annualPriceAmount as number)} per year${perYear != null ? `, plus ${euro(perYear)} per extra vehicle per year` : ''}`,
+        );
+      }
+
+      // Worked per-vehicle examples so the bot can quote real totals.
       if (!p.isCustom && p.includedVehicles != null && p.perVehiclePrice != null) {
-        const examples = [p.includedVehicles, p.includedVehicles + 5, p.includedVehicles + 15]
-          .filter((n) => p.maxVehicles == null || n <= p.maxVehicles)
-          .map((n) => `${n} vehicles ≈ €${monthlyPriceFor(p, n)}/mo`)
-          .join(' · ');
+        const counts = [p.includedVehicles, p.includedVehicles + 5, p.includedVehicles + 15]
+          .filter((n) => p.maxVehicles == null || n <= p.maxVehicles);
+        const examples = counts.map((n) => `${n} vehicles ≈ €${monthlyPriceFor(p, n)}/mo`).join(' · ');
         if (examples) lines.push(`Example monthly cost: ${examples}`);
+        const yearlyExamples = counts
+          .flatMap((n) => {
+            const y = annualPriceFor(p, n);
+            return y == null ? [] : [`${n} vehicles ≈ ${euro(y)}/year`];
+          })
+          .join(' · ');
+        if (yearlyExamples) lines.push(`Example yearly cost: ${yearlyExamples}`);
       }
       if (p.features.length) lines.push(`Includes: ${p.features.join('; ')}.`);
       return lines.join('\n');
     })
     .join('\n\n');
+}
+
+/** How yearly billing works — empty when no plan can be bought yearly. */
+function renderYearly(plans: PlanDef[]): string {
+  const save = minAnnualDiscountPercent(plans);
+  if (save == null || save <= 0) return '';
+  return `
+## Paying yearly
+Every self-serve plan can be paid yearly instead of monthly, which saves ${save}% or more (extra vehicles included); the yearly prices are listed per plan above. It's a published price, not a deal, so you may mention it — especially to a visitor worried about cost who is happy to commit for a year. How it works:
+- The whole year is charged up front, and it renews automatically each year. Rovora emails a reminder before each renewal.
+- Vehicles added during the year are charged straight away for the rest of that year. Vehicles removed come off at the next renewal (no mid-year refund for them).
+- A monthly customer can switch to yearly at any time from Billing. Moving from yearly back to monthly, or to a smaller plan, happens at renewal — they contact the team for that.
+- They can cancel any time; the plan stays active until the end of the year they paid for.
+- Enterprise is custom-priced and isn't on this yearly pricing.
+`;
 }
 
 /** Short, human description of where the visitor is right now, for the prompt. */
@@ -250,7 +285,7 @@ Data is encrypted in transit and at rest, hosted in the EU, GDPR-compliant, and 
 Simple, per-vehicle pricing — pay only for the cars you run. Every plan includes the full dashboard, live GPS tracking, the free driver app and unlimited team members. No modules, no add-ons. Every plan is free for the ${trial.first}, no card required, and you can cancel anytime with no lock-in. Prices are in EUR and exclude VAT. You can add vehicles any time and are only billed for what you run.${renderTrialPromo(trial)}
 
 ${renderPlans(plans)}
-
+${renderYearly(plans)}
 ## How to recommend a plan
 - Match the visitor's vehicle count (and driver count) to the plan whose capacity covers it; if they're between tiers or growing, suggest the next one up.
 - If they pay drivers weekly / want settlements, full GPS (zones, speed, route playback) or financials & bookkeeping, they need at least the middle (Pro) tier — the entry tier has only basic GPS and no settlements.
@@ -262,6 +297,7 @@ The total for a plan is: base price + (vehicles − included vehicles) × per-ve
 - Read the base price, included-vehicle count and per-vehicle price for the plan from the PRICING section above — NEVER use numbers from this instruction or from memory; the PRICING section is the only source of truth and already lists worked example costs per plan.
 - ALWAYS show the sum so the maths is visible and correct. Shape only (not real prices): "€base + (extra cars × €per-vehicle) = €total/mo". Work the multiplication out explicitly before adding, then double-check it.
 - If the count is at or below the included number, the price is just the base. Label quotes as approximate ("about") and note prices exclude VAT.
+- For a yearly quote use the plan's yearly base and yearly per-vehicle price in the same way ("€base + (extra cars × €per-vehicle) = €total/year"). Quote monthly first; add the yearly figure when it helps.
 - Always remind them it's free for the ${trial.first}, with no card.
 
 # COMMON QUESTIONS (FAQ)

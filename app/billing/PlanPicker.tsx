@@ -2,8 +2,23 @@
 
 import { useState, useTransition } from 'react';
 import { activatePlanAction, openBillingPortalAction } from '@/lib/actions/billing';
-import { planRank, monthlyPriceFor, type Plan, type PaidPlan, type PlanDef } from '@/lib/billing/plans';
+import {
+  annualPerVehiclePrice,
+  annualPriceFor,
+  annualSavingFor,
+  euro,
+  minAnnualDiscountPercent,
+  monthlyPriceFor,
+  offersAnnual,
+  perMonthOf,
+  planRank,
+  type BillingInterval,
+  type Plan,
+  type PaidPlan,
+  type PlanDef,
+} from '@/lib/billing/plans';
 import { createClient } from '@/lib/supabase/client';
+import IntervalToggle from '@/components/billing/IntervalToggle';
 import styles from './billing.module.css';
 
 const Check = () => (
@@ -21,9 +36,11 @@ interface Props {
   canManageBilling?: boolean;
   /** The fleet's vehicle count — drives the "for your N vehicles" total. */
   vehicles?: number;
+  /** How the fleet's subscription bills today (monthly when it has none). */
+  currentInterval?: BillingInterval;
+  /** A live Stripe subscription exists: a change is made in place and charged at once. */
+  hasSubscription?: boolean;
 }
-
-const euro = (n: number) => `€${Number.isInteger(n) ? n : n.toFixed(2)}`;
 
 const UNEXPECTED = 'Something went wrong. Please try again, or contact support if it keeps happening.';
 /** redirect() inside a server action surfaces as this error — let Next handle it. */
@@ -36,24 +53,41 @@ export default function PlanPicker({
   isAdmin,
   canManageBilling = false,
   vehicles = 0,
+  currentInterval = 'month',
+  hasSubscription = false,
 }: Props) {
   const extra = (plan: PlanDef) =>
     plan.includedVehicles != null && plan.perVehiclePrice
       ? Math.max(0, vehicles - plan.includedVehicles)
       : 0;
+  const savePercent = minAnnualDiscountPercent(plans);
+  const [period, setPeriod] = useState<BillingInterval>(currentInterval);
+  const yearly = period === 'year' && savePercent != null;
+  // Yearly subscribers can only move up, and only stay yearly, from here.
+  const onYearly = hasSubscription && currentInterval === 'year';
+
   const [error, setError] = useState('');
   const [pendingPlan, setPendingPlan] = useState<PaidPlan | null>(null);
+  // A paying fleet switching to yearly is charged on the spot — confirm first.
+  const [confirming, setConfirming] = useState<PaidPlan | null>(null);
   const [portalPending, setPortalPending] = useState(false);
   const [isPending, startTransition] = useTransition();
 
+  const changePeriod = (next: BillingInterval) => {
+    setPeriod(next);
+    setConfirming(null);
+    setError('');
+  };
+
   const choose = (plan: PaidPlan) => {
     setError('');
+    setConfirming(null);
     setPendingPlan(plan);
     startTransition(async () => {
       try {
-        const result = await activatePlanAction(plan);
+        const result = await activatePlanAction(plan, yearly ? 'year' : 'month');
         if (result && 'url' in result && result.url) {
-          // Stripe Checkout — hand off to the hosted payment page.
+          // Stripe Checkout, or back to /billing after an in-place change.
           window.location.assign(result.url);
           return;
         }
@@ -107,35 +141,81 @@ export default function PlanPicker({
         </div>
       )}
 
+      {savePercent != null && (
+        <IntervalToggle value={yearly ? 'year' : 'month'} onChange={changePeriod} savePercent={savePercent} disabled={isPending} />
+      )}
+
       <div className={styles.grid}>
         {plans.map((plan) => {
           const isRequired = plan.id === requiredPlan;
           const tooSmall = planRank(plans, plan.id) < planRank(plans, requiredPlan);
-          const isCurrent = plan.id === currentPlan;
+          const isCurrent = plan.id === currentPlan && (yearly ? 'year' : 'month') === currentInterval;
+          const annual = yearly ? annualPriceFor(plan, vehicles) : null;
+          const saving = annual != null ? annualSavingFor(plan, vehicles) : null;
+          // Changes a yearly subscription can't make here (they wait for renewal).
+          const blocked = isCurrent || plan.isCustom
+            ? null
+            : onYearly && !yearly
+              ? 'Switching to monthly happens at your renewal. Contact us to set it up.'
+              : onYearly && planRank(plans, plan.id) < planRank(plans, currentPlan)
+                ? 'Moving to a smaller plan happens at your renewal. Contact us to set it up.'
+                : yearly && !offersAnnual(plan)
+                  ? 'Not available with annual billing'
+                  : null;
+          // Charged straight away (no Stripe Checkout page in between).
+          const chargesNow = hasSubscription && yearly;
           return (
             <div key={plan.id} className={`${styles.card} ${isRequired ? styles.required : ''}`}>
               {isRequired && <span className={styles.recommend}>Recommended</span>}
               <div className={styles.planName}>{plan.name}</div>
               <div className={styles.price}>
-                {plan.priceLabel}
-                {plan.priceUnit && <span> {plan.priceUnit}</span>}
+                {yearly && offersAnnual(plan) ? (
+                  <>
+                    {euro(plan.annualPriceAmount as number)}
+                    <span> / yr</span>
+                  </>
+                ) : (
+                  <>
+                    {plan.priceLabel}
+                    {plan.priceUnit && <span> {plan.priceUnit}</span>}
+                  </>
+                )}
               </div>
               {!plan.isCustom && plan.includedVehicles != null && (
                 <p className={styles.vehicleNote}>
                   {plan.includedVehicles} vehicles included
-                  {plan.perVehiclePrice ? ` · ${euro(plan.perVehiclePrice)} per extra vehicle` : ''}
+                  {plan.perVehiclePrice
+                    ? yearly && offersAnnual(plan)
+                      ? ` · ${euro(annualPerVehiclePrice(plan) ?? 0)} per extra vehicle a year`
+                      : ` · ${euro(plan.perVehiclePrice)} per extra vehicle`
+                    : ''}
                 </p>
               )}
               {!plan.isCustom && !tooSmall && vehicles > 0 && (
-                <p className={styles.yourPrice}>
-                  For your {vehicles} vehicle{vehicles === 1 ? '' : 's'}:{' '}
-                  <strong>{euro(monthlyPriceFor(plan, vehicles))} / mo</strong>
-                  {extra(plan) > 0 && (
-                    <span>
-                      {' '}({euro(plan.priceAmount)} + {extra(plan)} × {euro(plan.perVehiclePrice ?? 0)})
+                annual != null ? (
+                  <p className={styles.yourPrice}>
+                    For your {vehicles} vehicle{vehicles === 1 ? '' : 's'}:{' '}
+                    <strong>{euro(annual)} / yr</strong>
+                    {extra(plan) > 0 && (
+                      <span>
+                        {' '}({euro(plan.annualPriceAmount as number)} + {extra(plan)} × {euro(annualPerVehiclePrice(plan) ?? 0)})
+                      </span>
+                    )}
+                    <span className={styles.yourPriceSub}>
+                      {euro(perMonthOf(annual))} / mo{saving != null && saving > 0 ? ` · you save ${euro(saving)} a year` : ''}
                     </span>
-                  )}
-                </p>
+                  </p>
+                ) : (
+                  <p className={styles.yourPrice}>
+                    For your {vehicles} vehicle{vehicles === 1 ? '' : 's'}:{' '}
+                    <strong>{euro(monthlyPriceFor(plan, vehicles))} / mo</strong>
+                    {extra(plan) > 0 && (
+                      <span>
+                        {' '}({euro(plan.priceAmount)} + {extra(plan)} × {euro(plan.perVehiclePrice ?? 0)})
+                      </span>
+                    )}
+                  </p>
+                )
               )}
               <ul className={styles.features}>
                 {plan.features.map((f) => (
@@ -153,21 +233,46 @@ export default function PlanPicker({
                   >
                     {plan.ctaLabel ?? 'Contact us'}
                   </a>
+                ) : confirming === plan.id && annual != null ? (
+                  <div className={styles.confirm}>
+                    <p>
+                      {onYearly
+                        ? `Your card is charged the difference for the rest of your year today. Your renewal date doesn’t change.`
+                        : `Your card is charged ${euro(annual)} today for a year of ${plan.name}, less credit for the unused part of your current month. It renews every year from today.`}
+                    </p>
+                    <div className={styles.confirmActions}>
+                      <button
+                        type="button"
+                        className={`${styles.btn} ${styles.btnPrimary}`}
+                        disabled={isPending}
+                        onClick={() => choose(plan.id)}
+                      >
+                        Confirm and pay
+                      </button>
+                      <button type="button" className={styles.btn} disabled={isPending} onClick={() => setConfirming(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
                 ) : (
                   <>
                     <button
                       type="button"
                       className={`${styles.btn} ${isRequired ? styles.btnPrimary : ''}`}
-                      disabled={isPending || tooSmall || isCurrent}
-                      onClick={() => choose(plan.id)}
+                      disabled={isPending || tooSmall || isCurrent || !!blocked}
+                      onClick={() => (chargesNow && annual != null ? setConfirming(plan.id) : choose(plan.id))}
                     >
                       {isCurrent
                         ? 'Current plan'
                         : isPending && pendingPlan === plan.id
                           ? 'Activating…'
-                          : `Choose ${plan.name}`}
+                          : `Choose ${plan.name}${yearly && plan.id === currentPlan ? ' yearly' : ''}`}
                     </button>
-                    {tooSmall && <p className={styles.tooSmall}>Too small for your fleet</p>}
+                    {tooSmall ? (
+                      <p className={styles.tooSmall}>Too small for your fleet</p>
+                    ) : blocked ? (
+                      <p className={styles.tooSmall}>{blocked}</p>
+                    ) : null}
                   </>
                 )
               )}

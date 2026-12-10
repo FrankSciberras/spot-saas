@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import type { PlanDef } from '@/lib/billing/plans';
+import { annualPerVehiclePrice, offersAnnual, type PlanDef } from '@/lib/billing/plans';
 
 /** Canonical production origin — used for absolute URLs in metadata, sitemap and robots. */
 export const SITE_URL = 'https://rovora.eu';
@@ -113,6 +113,26 @@ export function softwareApplicationJsonLd(plans: PlanDef[]) {
                 price: p.perVehiclePrice,
                 priceCurrency: 'EUR',
                 unitText: 'per extra vehicle per month',
+                valueAddedTaxIncluded: false,
+              }]
+            : []),
+          // Paying yearly: the plan and its extra vehicles, per year.
+          ...(offersAnnual(p)
+            ? [{
+                '@type': 'UnitPriceSpecification',
+                price: p.annualPriceAmount,
+                priceCurrency: 'EUR',
+                billingIncrement: 1,
+                unitCode: 'ANN',
+                valueAddedTaxIncluded: false,
+              }]
+            : []),
+          ...(offersAnnual(p) && annualPerVehiclePrice(p) != null
+            ? [{
+                '@type': 'UnitPriceSpecification',
+                price: annualPerVehiclePrice(p),
+                priceCurrency: 'EUR',
+                unitText: 'per extra vehicle per year',
                 valueAddedTaxIncluded: false,
               }]
             : []),

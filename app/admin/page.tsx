@@ -96,7 +96,7 @@ export default async function PlatformOverviewPage() {
   const adminUser = await requirePlatformAdmin();
   const admin = createAdminClient();
 
-  const [planRows, { data: orgs }, { data: members }, { data: drivers }, { data: vehicles }, { data: users }, { data: inquiryRows }, trialOffer] =
+  const [planRows, { data: orgs }, { data: members }, { data: drivers }, { data: vehicles }, { data: users }, { data: inquiryRows }, trialOffer, { data: billingRows }] =
     await Promise.all([
       getAllPlans(),
       admin
@@ -115,6 +115,9 @@ export default async function PlatformOverviewPage() {
         .select('id, name, email, phone, company, fleet_size, topic, message, status, source, created_at, handled_at')
         .order('created_at', { ascending: false }),
       getTrialOffer(),
+      // Interval and amount mirrored from Stripe. Separate so the page still
+      // loads (with list prices) before the annual-billing migration has run.
+      admin.from('organizations').select('id, billing_interval, billing_amount_cents'),
     ]);
 
   // Catalogue-derived lookups (replace the old hardcoded PLAN_PRICE / PLAN_META).
@@ -128,6 +131,23 @@ export default async function PlatformOverviewPage() {
   }
   const priceOf = (plan: string) => priceByKey[plan] ?? 0;
   const labelOf = (plan: string) => planMeta[plan]?.label ?? plan;
+
+  type Terms = { interval: 'month' | 'year'; amountCents: number | null };
+  const termsById = new Map<string, Terms>(
+    ((billingRows as { id: string; billing_interval: string | null; billing_amount_cents: number | null }[] | null) ?? []).map(
+      (r): [string, Terms] => [r.id, { interval: r.billing_interval === 'year' ? 'year' : 'month', amountCents: r.billing_amount_cents }],
+    ),
+  );
+  /**
+   * Monthly recurring revenue from one fleet: what Stripe bills (plan + extra
+   * vehicles, list price; a yearly charge ÷ 12) once the webhook has mirrored
+   * it, otherwise the plan's monthly list price.
+   */
+  const mrrOf = (orgId: string, plan: string) => {
+    const t = termsById.get(orgId);
+    if (t?.amountCents == null) return priceOf(plan);
+    return Math.round(t.interval === 'year' ? t.amountCents / 12 : t.amountCents) / 100;
+  };
   const paidKeys = planRows.map((p) => p.key);
   const assignablePlans = ['trial', ...paidKeys];
 
@@ -169,14 +189,14 @@ export default async function PlatformOverviewPage() {
       vehicles: vehicleCount.get(o.id) ?? 0,
       drivers: driverCount.get(o.id) ?? 0,
       members: memberCount.get(o.id) ?? 0,
-      mrr: paying ? priceOf(plan) : 0,
+      mrr: paying ? mrrOf(o.id, plan) : 0,
       since: o.created_at,
       renews:
         status === 'trial'
           ? o.trial_ends_at
           : status === 'churned'
             ? null
-            : nextRenewal(o.plan_activated_at ?? o.created_at),
+            : (o.current_period_end ?? nextRenewal(o.plan_activated_at ?? o.created_at)),
       trialDaysLeft: status === 'trial' ? daysLeft(o.trial_ends_at) : 0,
       ownerEmail: adminId ? (emailById.get(adminId) ?? null) : null,
       initials: initialsOf(o.name),
@@ -196,7 +216,7 @@ export default async function PlatformOverviewPage() {
     vehicles: paying.reduce((s, o) => s + o.vehicles, 0),
     arpa: paying.length ? mrr / paying.length : 0,
     payingCount: paying.length,
-    pastDueMrr: operators.filter((o) => o.status === 'past_due').reduce((s, o) => s + priceOf(o.plan), 0),
+    pastDueMrr: operators.filter((o) => o.status === 'past_due').reduce((s, o) => s + o.mrr, 0),
     lostMrr: operators.filter((o) => o.status === 'churned').reduce((s, o) => s + priceOf(o.plan), 0),
   };
 
@@ -227,7 +247,7 @@ export default async function PlatformOverviewPage() {
       const plan = (o.plan ?? 'trial') as RealPlan;
       if (plan === 'trial' || o.status === 'cancelled') continue;
       const activated = new Date(o.plan_activated_at ?? o.created_at);
-      if (activated < end) v += priceOf(plan);
+      if (activated < end) v += mrrOf(o.id, plan);
     }
     trend.push({ label, v });
   }
@@ -261,7 +281,7 @@ export default async function PlatformOverviewPage() {
       events.push({
         who: o.name,
         what: `subscribed to ${labelOf(o.plan)}`,
-        meta: `+€${o.mrr} MRR · ${o.vehicles} vehicles`,
+        meta: `+€${Math.round(o.mrr)} MRR · ${o.vehicles} vehicles`,
         t: relTime(at),
         kind: o.status === 'past_due' ? 'failed' : 'payment',
         ts: new Date(at).getTime(),
@@ -288,6 +308,8 @@ export default async function PlatformOverviewPage() {
           : rawSub === 'trialing'
             ? 'trialing'
             : 'active';
+    const terms = termsById.get(o.id);
+    const interval = terms?.interval ?? 'month';
     return {
       id: o.id,
       operator: o.name,
@@ -295,6 +317,8 @@ export default async function PlatformOverviewPage() {
       color: o.color,
       plan: o.plan,
       amount: o.mrr,
+      interval,
+      charge: interval === 'year' ? (terms?.amountCents != null ? terms.amountCents / 100 : o.mrr * 12) : o.mrr,
       status,
       subscriptionStatus: rawSub,
       renewsAt: raw?.current_period_end ?? o.renews,

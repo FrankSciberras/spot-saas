@@ -103,8 +103,12 @@ export interface BillingRow {
   initials: string;
   color: string;
   plan: RealPlan;
-  /** Committed monthly amount, EUR. */
+  /** Committed monthly amount, EUR (a yearly charge ÷ 12). */
   amount: number;
+  /** How often Stripe bills this operator. */
+  interval: 'month' | 'year';
+  /** What each bill comes to, EUR: the monthly amount, or the yearly charge. */
+  charge: number;
   /** Simplified billing state for the pill. */
   status: 'active' | 'past_due' | 'trialing' | 'canceled';
   /** Raw Stripe subscription status mirror, if the operator checked out. */

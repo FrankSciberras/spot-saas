@@ -99,6 +99,7 @@ export default function OperatorProfileView({
   const st = STATUS_STYLE[profile.status] ?? STATUS_STYLE.active;
   const pm = planMeta[profile.plan] ?? { label: profile.planName, color: 'var(--text-2)', bg: 'var(--bg-3)' };
   const onTrial = profile.plan === 'trial';
+  const yearly = !onTrial && profile.billingInterval === 'year' && profile.billingCharge != null;
   const trialDays = daysLeft(profile.trialEndsAt);
 
   const run = (fn: () => Promise<{ error?: string; ok?: boolean }>) => {
@@ -150,7 +151,11 @@ export default function OperatorProfileView({
 
         {/* KPI strip */}
         <div style={s.kpiRow} className="op-kpis">
-          <Kpi label="Plan rate" value={onTrial ? '—' : fmtEUR(profile.planPrice)} suffix={onTrial ? 'trial' : '/mo'} />
+          <Kpi
+            label={yearly ? 'Yearly charge' : 'Plan rate'}
+            value={onTrial ? '—' : fmtEUR(yearly ? (profile.billingCharge as number) : profile.planPrice)}
+            suffix={onTrial ? 'trial' : yearly ? '/yr' : '/mo'}
+          />
           <Kpi label="MRR" value={profile.mrr > 0 ? fmtEUR(profile.mrr) : '—'} accent="var(--pos)" />
           <Kpi label="Vehicles" value={String(profile.counts.vehicles)} />
           <Kpi label="Drivers" value={String(profile.counts.drivers)} />
@@ -202,7 +207,14 @@ export default function OperatorProfileView({
                 : undefined} />
             <div style={{ borderTop: '1px solid var(--line-1)', padding: '4px 18px 14px' }}>
               <Field label="Plan"><span style={{ color: pm.color, fontWeight: 500 }}>{profile.planName}</span></Field>
-              <Field label="Monthly rate">{onTrial ? 'Free trial' : `${fmtEUR(profile.planPrice)} / mo`}</Field>
+              <Field label="Billing">
+                {onTrial
+                  ? 'Free trial'
+                  : yearly
+                    ? `${fmtEUR(profile.billingCharge as number)} / yr · ≈ ${fmtEUR(profile.mrr)} / mo`
+                    : `${fmtEUR(profile.billingCharge ?? profile.planPrice)} / mo`}
+                {profile.cancelAtPeriodEnd && <span style={{ color: 'var(--warn)' }}> · cancels at period end</span>}
+              </Field>
               <Field label="Subscription status">
                 {profile.subscriptionStatus
                   ? <span className="mono" style={{ textTransform: 'capitalize' }}>{profile.subscriptionStatus.replace(/_/g, ' ')}</span>

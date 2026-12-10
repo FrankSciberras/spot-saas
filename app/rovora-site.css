@@ -1810,7 +1810,24 @@ body.mnav-open .rovora-site .rovora-chat { display: none; }
   font-size: 11.5px; color: var(--text-4);
 }
 
+/* monthly / annual billing toggle (top of the calculator) */
+.rovora-site .bill-toggle-row { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+.rovora-site .bill-toggle { display: inline-flex; gap: 2px; background: var(--bg-2); border: 1px solid var(--line-2); border-radius: 100px; padding: 4px; }
+.rovora-site .bill-opt { border: none; background: transparent; color: var(--text-2); font: inherit; font-size: 13.5px; font-weight: 500; padding: 7px 18px; border-radius: 100px; cursor: pointer; transition: background .14s, color .14s; }
+.rovora-site .bill-opt:hover { color: var(--text-1); }
+.rovora-site .bill-opt.on { background: var(--text-1); color: var(--bg-1); }
+.rovora-site .bill-save { font-size: 12px; font-weight: 500; color: var(--pos); background: var(--pos-soft); padding: 4px 11px; border-radius: 100px; }
+
+/* over every self-serve cap → point at Enterprise */
+.rovora-site .calc-ent { margin-top: 18px; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); font-size: 13.5px; color: var(--text-1); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.rovora-site .calc-ent b { font-weight: 600; }
+.rovora-site .calc-ent .btn { flex: none; }
+.rovora-site .ent-band.ent-rec { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.rovora-site .ent-band .ent-tag { margin-bottom: 6px; font-size: 11.5px; font-weight: 500; letter-spacing: 0.05em; text-transform: uppercase; color: var(--accent); }
+
 /* live price breakdown + best-value badge + over-cap state */
+.rovora-site .plan .pequiv { margin-top: 4px; font-size: 12.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.rovora-site .plan .pequiv b { color: var(--pos); font-weight: 500; }
 .rovora-site .plan .pbreak { margin-top: 6px; font-size: 12.5px; color: var(--text-3); min-height: 16px; font-variant-numeric: tabular-nums; }
 .rovora-site .plan .pbreak-na { color: var(--warn); }
 .rovora-site .plan .pop-best { background: var(--text-1); }

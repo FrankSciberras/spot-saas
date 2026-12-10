@@ -4,7 +4,18 @@ import { useState, useTransition } from 'react';
 import { completeOnboardingAction } from '@/lib/actions/org';
 import { FLEET_MODULES } from '@/lib/modules/catalog';
 import FleetIcon from '@/components/fleet/FleetIcon';
-import { requiredPlanFor, type Plan, type PaidPlan, type PlanDef } from '@/lib/billing/plans';
+import {
+  euro,
+  minAnnualDiscountPercent,
+  offersAnnual,
+  perMonthOf,
+  requiredPlanFor,
+  type BillingInterval,
+  type Plan,
+  type PaidPlan,
+  type PlanDef,
+} from '@/lib/billing/plans';
+import IntervalToggle from '@/components/billing/IntervalToggle';
 import { promoHeadline, type TrialCopy } from '@/lib/billing/trial-offer';
 import { rovoraFontVars } from '@/lib/rovoraFonts';
 import { HEARD_ABOUT_OPTIONS } from '@/lib/analytics/constants';
@@ -54,6 +65,10 @@ export default function OnboardingWizard({ plans, trial }: { plans: PlanDef[]; t
   const [error, setError] = useState('');
   const [pendingChoice, setPendingChoice] = useState<Plan | null>(null);
   const [isPending, startTransition] = useTransition();
+  // Billing period for "choose a plan now" (the free start ignores it).
+  const savePercent = minAnnualDiscountPercent(plans);
+  const [period, setPeriod] = useState<BillingInterval>('month');
+  const yearly = period === 'year' && savePercent != null;
 
   const recommended: PaidPlan =
     drivers && vehicles ? requiredPlanFor(plans, drivers.max, vehicles.max) : plans[0]?.id ?? '';
@@ -77,7 +92,13 @@ export default function OnboardingWizard({ plans, trial }: { plans: PlanDef[]; t
     setError('');
     setPendingChoice(plan);
     startTransition(async () => {
-      const result = await completeOnboardingAction(name, plan, Array.from(disabledModules), heardAbout || null);
+      const result = await completeOnboardingAction(
+        name,
+        plan,
+        Array.from(disabledModules),
+        heardAbout || null,
+        yearly ? 'year' : 'month'
+      );
       if (result && 'url' in result && result.url) {
         // Paid plan → hand off to Stripe Checkout.
         window.location.assign(result.url);
@@ -339,18 +360,44 @@ export default function OnboardingWizard({ plans, trial }: { plans: PlanDef[]; t
               <span>or choose a plan now</span>
             </div>
 
+            {savePercent != null && (
+              <IntervalToggle
+                value={yearly ? 'year' : 'month'}
+                onChange={setPeriod}
+                savePercent={savePercent}
+                disabled={isPending}
+              />
+            )}
+
             <div className={styles.grid}>
               {plans.map((plan) => {
                 const isRec = plan.id === recommended;
                 const loading = isPending && pendingChoice === plan.id;
+                const showYearly = yearly && offersAnnual(plan);
+                const noYearly = yearly && !plan.isCustom && !offersAnnual(plan);
                 return (
                   <div key={plan.id} className={`${styles.card} ${isRec ? styles.required : ''}`}>
                     {isRec && <span className={styles.recommend}>Recommended</span>}
                     <div className={styles.planName}>{plan.name}</div>
                     <div className={styles.price}>
-                      {plan.priceLabel}
-                      {plan.priceUnit && <span> {plan.priceUnit}</span>}
+                      {showYearly ? (
+                        <>
+                          {euro(plan.annualPriceAmount as number)}
+                          <span> / yr</span>
+                        </>
+                      ) : (
+                        <>
+                          {plan.priceLabel}
+                          {plan.priceUnit && <span> {plan.priceUnit}</span>}
+                        </>
+                      )}
                     </div>
+                    {showYearly && (
+                      <div className={styles.priceSub}>
+                        {euro(perMonthOf(plan.annualPriceAmount as number))} / mo, billed yearly
+                      </div>
+                    )}
+                    {noYearly && <div className={styles.priceSub}>Monthly billing only</div>}
                     <ul className={styles.features}>
                       {plan.features.map((f) => (
                         <li key={f}>
@@ -367,7 +414,7 @@ export default function OnboardingWizard({ plans, trial }: { plans: PlanDef[]; t
                       <button
                         type="button"
                         className={`${styles.cardBtn} ${isRec ? styles.cardBtnPrimary : ''}`}
-                        disabled={isPending}
+                        disabled={isPending || noYearly}
                         onClick={() => finish(plan.id)}
                       >
                         {loading ? 'Setting up…' : `Choose ${plan.name}`}

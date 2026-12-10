@@ -1,0 +1,54 @@
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0 0 22px;
+}
+
+.toggle {
+  display: inline-flex;
+  gap: 2px;
+  padding: 4px;
+  background: #fff;
+  border: 1px solid #e3e8f1;
+  border-radius: 100px;
+}
+
+.opt {
+  border: none;
+  background: transparent;
+  color: #475067;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  padding: 7px 18px;
+  border-radius: 100px;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s;
+}
+
+.opt:hover:not(:disabled) {
+  color: #0f172a;
+}
+
+.opt:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.on,
+.on:hover:not(:disabled) {
+  background: #0f172a;
+  color: #fff;
+}
+
+.save {
+  font-size: 12px;
+  font-weight: 600;
+  color: #1a8f5a;
+  background: #e6f4ec;
+  padding: 4px 11px;
+  border-radius: 100px;
+}

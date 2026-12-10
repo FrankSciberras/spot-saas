@@ -85,6 +85,10 @@ export const LANDING_FAQ: { q: string; a: string }[] = [
     q: 'What if I run more than 75 vehicles?',
     a: "Up to 75 vehicles you're self-serve on the Fleet plan, priced by the car. Above that, our Enterprise plan adds custom volume pricing, white-glove onboarding and a dedicated account manager — get in touch and we'll tailor it to your operation.",
   },
+  {
+    q: 'Can I pay yearly instead of monthly?',
+    a: "Yes. Paying for the year up front saves at least 20% on every plan, extra vehicles included. If you add vehicles during the year, you pay for them for the rest of that year; vehicles you remove come off at your next renewal. You can switch from monthly to yearly at any time from Billing, and we'll email you before each renewal.",
+  },
 ];
 
 /** Structured data for SEO — WebSite, Organization, FAQPage and the priced Product offers. */
@@ -383,7 +387,7 @@ export default function LandingPage({ plans, trialOffer }: { plans: PlanDef[]; t
               </div>
             </div>
             <PricingPlans plans={plans} />
-            <p className="price-note">Prices in EUR, excl. VAT. Add vehicles any time — you&rsquo;re only billed for what you run. Cancel anytime, no lock-in.</p>
+            <p className="price-note">Prices in EUR, excl. VAT. Add vehicles any time — you&rsquo;re only billed for what you run. Pay yearly to save 20% or more. Cancel anytime, no lock-in.</p>
           </div>
         </section>
 

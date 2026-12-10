@@ -163,6 +163,37 @@
   color: #7a8499;
 }
 
+.yourPrice .yourPriceSub {
+  display: block;
+  margin-top: 2px;
+  color: #1a8f5a;
+  font-weight: 600;
+}
+
+/* Paying fleet switching to yearly: shows what's charged before it is. */
+.confirm {
+  border: 1px solid #1a8f5a;
+  background: #f1f7f3;
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.confirm p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #3f4759;
+}
+
+.confirmActions {
+  display: flex;
+  gap: 8px;
+}
+
+.confirmActions .btn {
+  padding: 10px 12px;
+}
+
 .features {
   list-style: none;
   margin: 16px 0 22px;
