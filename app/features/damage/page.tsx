@@ -154,7 +154,7 @@ export default async function DamageFeaturePage() {
 
       <CtaBand
         title="Catch every knock before it costs you."
-        body={`Get your ${trial.first} free and keep a full, photo-backed damage history on every car — no card required.`}
+        body={`Get your ${trial.first} free and keep a full, photo-backed damage history on every car — ${trial.cardClause}.`}
       />
     </FeatureShell>
   );

@@ -17,6 +17,10 @@
 //
 // Existing fleets keep the trial they signed up with — changing the offer only
 // affects fleets created from then on.
+//
+// cardRequired: new sign-ups add a card at the start (Stripe Checkout with the
+// free days as a Stripe trial). Nothing is charged until the free period ends,
+// and cancelling before then costs nothing. Off = the older "no card" sign-up.
 // =============================================================================
 
 import { TRIAL_DAYS } from './plans';
@@ -40,9 +44,11 @@ export interface TrialPromo {
 export interface TrialOffer {
   standardDays: number;
   promo: TrialPromo | null;
+  /** New sign-ups add a card up front (charged only if they don't cancel before the free period ends). */
+  cardRequired: boolean;
 }
 
-export const DEFAULT_TRIAL_OFFER: TrialOffer = { standardDays: TRIAL_DAYS, promo: null };
+export const DEFAULT_TRIAL_OFFER: TrialOffer = { standardDays: TRIAL_DAYS, promo: null, cardRequired: true };
 
 /**
  * What a new sign-up gets right now, plus ready-made copy for it. Customer-
@@ -60,6 +66,18 @@ export interface TrialCopy {
   freeLabel: string;
   /** '30-day', '3-month', '1-year' — reads as "Start my 30-day trial". */
   lengthAdj: string;
+  /** New sign-ups add a card up front (see TrialOffer.cardRequired). */
+  cardRequired: boolean;
+  /**
+   * Short tick-line about the card:
+   * 'Cancel before it ends, pay nothing' | 'No card required'.
+   */
+  cardChip: string;
+  /**
+   * Lower-case clause to follow the free span, e.g. `${freeLabel}, ${cardClause}.`:
+   * 'cancel before it ends and pay nothing' | 'no card needed'.
+   */
+  cardClause: string;
   /** The campaign that's running, or null when it's the standard trial. */
   promo: null | {
     label: string | null;
@@ -99,7 +117,9 @@ export function normalizeTrialOffer(raw: unknown): TrialOffer {
     const label = typeof p.label === 'string' ? p.label.trim().slice(0, PROMO_LABEL_MAX) : '';
     promo = { days: clampDays(p.days, standardDays), endsOn, label: label || null };
   }
-  return { standardDays, promo };
+  // Missing = on: asking for a card up front is the default since Dec 2026.
+  const cardRequired = r.cardRequired !== false;
+  return { standardDays, promo, cardRequired };
 }
 
 /** Today's date in Malta as 'YYYY-MM-DD'. */
@@ -162,6 +182,9 @@ export function trialCopy(offer: TrialOffer, now: Date = new Date()): TrialCopy 
     first,
     freeLabel: `F${first.slice(1)} free`,
     lengthAdj: trialLengthAdj(days),
+    cardRequired: offer.cardRequired,
+    cardChip: offer.cardRequired ? 'Cancel before it ends, pay nothing' : 'No card required',
+    cardClause: offer.cardRequired ? 'cancel before it ends and pay nothing' : 'no card needed',
     promo: live
       ? {
           label: live.label,

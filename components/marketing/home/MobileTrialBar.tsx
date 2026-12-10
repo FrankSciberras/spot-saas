@@ -7,10 +7,11 @@ import { useNavViewer } from '../useNavViewer';
 
 /**
  * Phone-only bar pinned to the bottom of the homepage: "Start my free trial ·
- * No card required". It appears once the hero's own buttons have scrolled
- * away, and never for someone who is already signed in.
+ * No card required" (or "Cancel any time" when sign-up asks for a card). It
+ * appears once the hero's own buttons have scrolled away, and never for
+ * someone who is already signed in.
  */
-export default function MobileTrialBar() {
+export default function MobileTrialBar({ note }: { note: string }) {
   const viewer = useNavViewer();
   const [show, setShow] = useState(false);
 
@@ -31,7 +32,7 @@ export default function MobileTrialBar() {
   return (
     <div className="mobile-trial" data-show={show || undefined} aria-hidden={!show || undefined}>
       <Link className="btn btn-primary" href={START_TRIAL} tabIndex={show ? undefined : -1}>Start my free trial</Link>
-      <span>No card required</span>
+      <span>{note}</span>
     </div>
   );
 }

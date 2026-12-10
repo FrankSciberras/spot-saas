@@ -12,10 +12,15 @@ export interface FaqItem {
  */
 export function homeFaq(trial: TrialCopy): FaqItem[] {
   return [
-    {
-      q: 'What happens after the free trial?',
-      a: `The current offer gives you ${trial.span} to try Rovora without entering a card. Choose a paid plan if you want to continue. Nothing is charged when the trial ends.`,
-    },
+    trial.cardRequired
+      ? {
+          q: 'What happens when the free period ends?',
+          a: `You add a card when you sign up, but nothing is charged today: your ${trial.first} are free. We email you about 3 days before they end. If you keep going, the plan you picked is charged automatically when the free period ends. Cancel any time before then from Billing in your dashboard and you pay nothing. You can switch plans during the free period too.`,
+        }
+      : {
+          q: 'What happens when the free period ends?',
+          a: `The current offer gives you ${trial.span} to try Rovora without entering a card. Choose a paid plan if you want to continue. Nothing is charged when the free period ends.`,
+        },
     {
       q: 'Can I bring my existing fleet records?',
       a: 'Yes. Add your vehicles and drivers yourself, or use the assisted data import included with Fleet. Contact the team about your current records before moving over.',

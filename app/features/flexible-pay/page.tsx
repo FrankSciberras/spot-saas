@@ -154,7 +154,7 @@ export default async function FlexiblePayFeaturePage() {
 
       <CtaBand
         title="Run the pay deals you actually have."
-        body={`Start free for ${trial.span} and set up your fleet’s pay schemes in minutes — no card required.`}
+        body={`Start free for ${trial.span} and set up your fleet’s pay schemes in minutes — ${trial.cardClause}.`}
       />
     </FeatureShell>
   );

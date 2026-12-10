@@ -28,7 +28,7 @@ export async function FeatureHero({
   micro?: string[];
 }) {
   const trial = await getTrialCopy();
-  const microItems = micro ?? [trial.freeLabel, 'No card required', 'Set up in an afternoon'];
+  const microItems = micro ?? [trial.freeLabel, trial.cardChip, 'Set up in an afternoon'];
   return (
     <section className="hero" id="top">
       <div className="container reveal-stagger">

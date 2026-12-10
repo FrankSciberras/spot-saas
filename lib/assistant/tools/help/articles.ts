@@ -445,10 +445,10 @@ export const HELP_ARTICLES: HelpArticle[] = [
   {
     id: 'free-period',
     title: 'Free period: how long it lasts and what happens when it ends',
-    keywords: ['free trial', 'trial', 'free period', 'trial ends', 'expired', 'days left', 'locked', 'free'],
+    keywords: ['free trial', 'trial', 'free period', 'trial ends', 'expired', 'days left', 'locked', 'free', 'card', 'charged', 'cancel'],
     href: '/fleet/billing',
     adminOnly: false,
-    body: 'New fleets start with a free period — usually 30 days, no card needed, nothing charged. A strip at the top of the screen counts the free days left, and Billing and plan shows the end date; admins also get an email in the last few days. When it ends, the dashboard is locked behind "Your free period has ended" until an admin chooses a plan, and the API switches off. Admins open it from the avatar menu → "Billing and plan".',
+    body: 'New fleets start with a free period, usually 30 days, and nothing is charged during it. A strip at the top of the screen counts the free days left, and Billing and plan shows the end date; admins also get an email a few days before it ends. What happens at the end depends on how the fleet signed up. If a card was added at sign-up, the plan picked then is charged automatically when the free period ends; to avoid that, an admin cancels from Billing and plan any time before the end date and pays nothing (the plan can also be switched there during the free period). If no card was added, nothing is charged: the dashboard is locked behind "Your free period has ended" until an admin chooses a plan, and the API switches off. Admins open it from the avatar menu → "Billing and plan".',
   },
   {
     id: 'choose-upgrade-plan',

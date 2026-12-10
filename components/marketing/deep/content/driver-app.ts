@@ -143,6 +143,6 @@ export const DRIVER_APP: DeepContent = {
 
   cta: {
     title: 'Give your drivers one app instead of five chats.',
-    body: 'Get your {free} free, no card. Add a driver and they can start their first shift today.',
+    body: 'Get your {free} free, cancel any time. Add a driver and they can start their first shift today.',
   },
 };

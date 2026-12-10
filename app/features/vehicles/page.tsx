@@ -158,7 +158,7 @@ export default async function VehiclesFeaturePage() {
 
       <CtaBand
         title="Know every vehicle, inside out."
-        body={`Get your ${trial.first} free and get your whole fleet on one screen — no card required.`}
+        body={`Get your ${trial.first} free and get your whole fleet on one screen — ${trial.cardClause}.`}
       />
     </FeatureShell>
   );

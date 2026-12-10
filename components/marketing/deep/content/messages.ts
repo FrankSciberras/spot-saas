@@ -160,6 +160,6 @@ export const MESSAGES: DeepContent = {
 
   cta: {
     title: 'Move the fleet chat out of your personal WhatsApp.',
-    body: 'Get your {free} free, no card. Your drivers are in the “Everyone” group as soon as you add them.',
+    body: 'Get your {free} free, cancel any time. Your drivers are in the “Everyone” group as soon as you add them.',
   },
 };

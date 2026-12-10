@@ -21,6 +21,13 @@ interface Props {
   canManageBilling?: boolean;
   /** The fleet's vehicle count — drives the "for your N vehicles" total. */
   vehicles?: number;
+  /**
+   * The fleet still has free days ('12 January'): picking a plan saves the
+   * card and first charges it then. null = charged on checkout.
+   */
+  freeUntilLabel?: string | null;
+  /** Highlight the 'Most popular' plan (new sign-ups adding their card) rather than the smallest that fits. */
+  recommendPopular?: boolean;
 }
 
 const euro = (n: number) => `€${Number.isInteger(n) ? n : n.toFixed(2)}`;
@@ -36,7 +43,12 @@ export default function PlanPicker({
   isAdmin,
   canManageBilling = false,
   vehicles = 0,
+  freeUntilLabel = null,
+  recommendPopular = false,
 }: Props) {
+  const popular = recommendPopular ? plans.find((p) => p.isPopular && !p.isCustom) : undefined;
+  const recommended =
+    popular && planRank(plans, popular.id) >= planRank(plans, requiredPlan) ? popular.id : requiredPlan;
   const extra = (plan: PlanDef) =>
     plan.includedVehicles != null && plan.perVehiclePrice
       ? Math.max(0, vehicles - plan.includedVehicles)
@@ -107,9 +119,16 @@ export default function PlanPicker({
         </div>
       )}
 
+      {freeUntilLabel && isAdmin && (
+        <div className={styles.staffNote}>
+          Nothing is charged today. Your card is first charged on <strong>{freeUntilLabel}</strong> — cancel any time
+          before then from Billing and you pay nothing.
+        </div>
+      )}
+
       <div className={styles.grid}>
         {plans.map((plan) => {
-          const isRequired = plan.id === requiredPlan;
+          const isRequired = plan.id === recommended;
           const tooSmall = planRank(plans, plan.id) < planRank(plans, requiredPlan);
           const isCurrent = plan.id === currentPlan;
           return (
@@ -164,8 +183,10 @@ export default function PlanPicker({
                       {isCurrent
                         ? 'Current plan'
                         : isPending && pendingPlan === plan.id
-                          ? 'Activating…'
-                          : `Choose ${plan.name}`}
+                          ? freeUntilLabel ? 'Opening…' : 'Activating…'
+                          : freeUntilLabel
+                            ? `Start free on ${plan.name}`
+                            : `Choose ${plan.name}`}
                     </button>
                     {tooSmall && <p className={styles.tooSmall}>Too small for your fleet</p>}
                   </>

@@ -2,8 +2,11 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { loadMemberships } from '@/lib/auth/org-context';
 import { getTrialCopy } from '@/lib/billing/trial-offer-data';
+import { getPlans } from '@/lib/billing/plans-data';
+import { hasStripeTarget } from '@/lib/billing/plans';
+import { isStripeEnabled } from '@/lib/billing/stripe';
 import { hasArchivedDriverRecord } from '@/lib/members/archiveDriver';
-import OnboardingForm from './OnboardingForm';
+import OnboardingForm, { type PlanOption } from './OnboardingForm';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,5 +30,22 @@ export default async function OnboardingPage() {
   // A driver their fleet archived has no fleet to set up here.
   if (await hasArchivedDriverRecord(user.id)) redirect('/account-archived');
 
-  return <OnboardingForm trial={await getTrialCopy()} />;
+  const trial = await getTrialCopy();
+  // Card up front (Admin → Trials): they pick the plan the free period runs on
+  // here, then add the card on Stripe's page. Only self-serve plans that can
+  // actually be checked out are offered; none → the older no-card sign-up.
+  let planOptions: PlanOption[] = [];
+  if (trial.cardRequired && isStripeEnabled()) {
+    planOptions = (await getPlans())
+      .filter((p) => !p.isCustom && hasStripeTarget(p))
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        price: `${p.priceLabel}${p.priceUnit ? ` ${p.priceUnit}` : ''}`,
+        note: p.includedVehicles != null ? `${p.includedVehicles} vehicles included` : null,
+        popular: p.isPopular,
+      }));
+  }
+
+  return <OnboardingForm trial={trial} planOptions={planOptions} />;
 }

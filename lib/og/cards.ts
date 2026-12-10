@@ -46,7 +46,7 @@ const PAGES: Record<string, OgCard> = {
     eyebrow: 'Pricing',
     title: 'Simple pricing that grows with your fleet.',
     accent: 'grows with your fleet.',
-    sub: 'Flat monthly plans per fleet. Get started free — no card required.',
+    sub: 'Flat monthly plans per fleet. Get started free — cancel any time.',
     shot: 'dashboard',
   },
 

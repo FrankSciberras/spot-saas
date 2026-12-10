@@ -6,7 +6,9 @@ import { getPlans } from '@/lib/billing/plans-data';
 import { getPlanDef, monthlyPriceFor, type PlanDef } from '@/lib/billing/plans';
 import { listFleetInvoices, hasBillingAccount } from '@/lib/billing/invoices';
 import { countHostedTrackers, gpsTrackerPriceEur } from '@/lib/billing/gps-billing';
+import { getCardOnFile } from '@/lib/billing/subscription';
 import ManageBillingButton from './ManageBillingButton';
+import CancelPlanButton from './CancelPlanButton';
 import styles from './fleetBilling.module.css';
 
 export const dynamic = 'force-dynamic';
@@ -97,6 +99,10 @@ export default async function FleetBillingPage() {
     ? ` + ${gpsTrackers} Rovora GPS tracker${gpsTrackers === 1 ? '' : 's'} × ${euro(gpsPrice!)}`
     : '';
   const hasStripeCustomer = invoices.length > 0 || (await hasBillingAccount(user.organization_id));
+  // Card free period (card on file, nothing charged yet) — and which card the
+  // first charge goes to, so it's never a surprise.
+  const freePeriod = !!billing.freeUntil;
+  const card = freePeriod && isAdmin ? await getCardOnFile(user.organization_id) : null;
 
   const currentDef = getPlanDef(plans, billing.plan); // undefined while on trial
   const recommendedDef = getPlanDef(plans, billing.requiredPlan);
@@ -105,6 +111,10 @@ export default async function FleetBillingPage() {
   const paused = billing.status === 'suspended' || billing.status === 'cancelled';
   const pill = paused
     ? { cls: styles.pillPaused, label: 'Paused' }
+    : billing.cancelling
+      ? { cls: styles.pillPaused, label: 'Cancelled' }
+    : freePeriod
+      ? { cls: styles.pillTrial, label: 'Free period' }
     : billing.onTrial
       ? { cls: styles.pillTrial, label: billing.trialExpired ? 'Free period ended' : 'Free' }
       : { cls: styles.pillActive, label: 'Active' };
@@ -117,12 +127,17 @@ export default async function FleetBillingPage() {
   const extraVehicles = (d?: PlanDef) =>
     perVehicle(d) != null ? Math.max(0, billing.vehicles - (d!.includedVehicles ?? 0)) : 0;
   const billsMonthly = !billing.onTrial && !!currentDef && !currentDef.isCustom;
-  const priceLabel = billing.onTrial
+  const monthlyNow = billsMonthly ? euro(monthlyPriceFor(currentDef!, billing.vehicles) + gpsMonthly) : null;
+  const priceLabel = billing.onTrial || freePeriod
     ? 'Free'
     : billsMonthly
       ? euro(monthlyPriceFor(currentDef!, billing.vehicles) + gpsMonthly)
       : currentDef?.priceLabel ?? '—';
-  const priceUnit = billing.onTrial ? 'for now' : billsMonthly ? '/ mo' : currentDef?.priceUnit ?? '';
+  const priceUnit = billing.onTrial
+    ? 'for now'
+    : freePeriod
+      ? `until ${fmtDate(billing.freeUntil)}`
+      : billsMonthly ? '/ mo' : currentDef?.priceUnit ?? '';
   const breakdown = billsMonthly
     ? extraVehicles(currentDef) > 0
       ? `${euro(currentDef!.priceAmount)} plan (${currentDef!.includedVehicles} vehicles included) + ${extraVehicles(currentDef)} extra vehicle${extraVehicles(currentDef) === 1 ? '' : 's'} × ${euro(perVehicle(currentDef)!)}${gpsNote}`
@@ -133,7 +148,14 @@ export default async function FleetBillingPage() {
       ? `On ${recommendedDef.name} your ${billing.vehicles} vehicle${billing.vehicles === 1 ? '' : 's'} would be ${euro(monthlyPriceFor(recommendedDef, billing.vehicles))} / mo`
       : null;
 
-  const subline = billing.onTrial
+  const cardText = card ? ` on your ${card.brand} ending ${card.last4}` : '';
+  const subline = freePeriod
+    ? billing.cancelling
+      ? `Cancelled — you won’t be charged. Rovora stays open until ${fmtDate(billing.freeUntil)}.`
+      : `Then ${monthlyNow ? `${monthlyNow} / mo` : 'your plan price'}${cardText} from ${fmtDate(billing.freeUntil)}. Cancel any time before then and you pay nothing.`
+    : billing.cancelling && !paused
+      ? 'Cancelled — no more charges. Rovora stays open until the end of this billing period.'
+    : billing.onTrial
     ? billing.trialExpired
       ? 'Your free period has ended — choose a plan to keep managing your fleet.'
       : `${billing.trialDaysLeft} free day${billing.trialDaysLeft === 1 ? '' : 's'} left · ends ${fmtDate(billing.trialEndsAt)}`
@@ -178,6 +200,15 @@ export default async function FleetBillingPage() {
                   {ctaLabel} <Arrow />
                 </Link>
                 {hasStripeCustomer && <ManageBillingButton className={styles.btnGhost} />}
+                {(freePeriod || billing.cancelling) && !paused && (
+                  <CancelPlanButton
+                    cancelling={billing.cancelling}
+                    freePeriod={freePeriod}
+                    endsLabel={freePeriod ? fmtDate(billing.freeUntil) : 'the end of this billing period'}
+                    className={styles.btnGhost}
+                    primaryClassName={styles.btnPrimary}
+                  />
+                )}
               </div>
             ) : (
               <div className={styles.staffNote}>Only a fleet admin can change the plan.</div>
@@ -190,9 +221,13 @@ export default async function FleetBillingPage() {
           <div className={styles.cardHead}>Invoices</div>
           {invoices.length === 0 ? (
             <div className={styles.cardBody} style={{ fontSize: 13, color: 'var(--text-3)' }}>
-              {billing.onTrial
-                ? 'No invoices yet — nothing is charged during your free period.'
-                : 'No invoices yet.'}
+              {freePeriod
+                ? billing.cancelling
+                  ? 'No invoices — you cancelled during your free period, so nothing is charged.'
+                  : `No invoices yet — the first one is on ${fmtDate(billing.freeUntil)}.`
+                : billing.onTrial
+                  ? 'No invoices yet — nothing is charged during your free period.'
+                  : 'No invoices yet.'}
             </div>
           ) : (
             <div className={styles.tableWrap}>

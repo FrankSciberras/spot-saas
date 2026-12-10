@@ -197,7 +197,7 @@ export async function renderOgCard(card: OgCard): Promise<ImageResponse> {
         <div style={{ position: 'absolute', left: 72, bottom: 50, display: 'flex', alignItems: 'center', gap: 14, fontSize: 23 }}>
           <span style={{ color: GREEN, fontWeight: 700 }}>rovora.eu</span>
           <span style={{ width: 5, height: 5, borderRadius: 5, backgroundColor: '#98a2b3', display: 'flex' }} />
-          <span style={{ color: MUTED }}>Get started free · No card required</span>
+          <span style={{ color: MUTED }}>Get started free · Cancel any time</span>
         </div>
       </div>
     ),
