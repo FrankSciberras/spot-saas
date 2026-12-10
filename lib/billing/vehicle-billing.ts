@@ -160,13 +160,16 @@ export async function countFleetVehicles(orgId: string): Promise<number> {
 
 /**
  * Make the subscription's extra-vehicles item match the fleet right now.
- * `planKey` overrides the org's stored plan (used mid plan-change).
+ * `planKey` overrides the org's stored plan (used mid plan-change). `now` is
+ * the moment the renewal window is judged from — the real time, except in the
+ * Stripe test-clock script (scripts/stripe-test-clock), where Stripe's clock
+ * has been moved forward.
  * No-op without Stripe, a live subscription, or a known plan. Throws on Stripe
  * errors — callers that must not fail (vehicle add/remove) wrap it.
  */
 export async function syncExtraVehicleBilling(
   orgId: string,
-  opts: { planKey?: string } = {}
+  opts: { planKey?: string; now?: number } = {}
 ): Promise<void> {
   if (!isStripeEnabled()) return;
   const admin = createAdminClient();
@@ -185,7 +188,7 @@ export async function syncExtraVehicleBilling(
   const sub = await stripe.subscriptions.retrieve(subId);
   if (!BILLED_STATUSES.has(sub.status)) return;
 
-  await reconcileExtraVehicleItem(stripe, sub, plan, await countFleetVehicles(orgId));
+  await reconcileExtraVehicleItem(stripe, sub, plan, await countFleetVehicles(orgId), opts.now);
 }
 
 /** The Stripe half of the sync: fix the add-on item on `sub` for `vehicles` cars on `plan`. */
@@ -193,10 +196,11 @@ export async function reconcileExtraVehicleItem(
   stripe: Stripe,
   sub: Stripe.Subscription,
   plan: PlanDef,
-  vehicles: number
+  vehicles: number,
+  now = Date.now()
 ): Promise<void> {
   if (subscriptionInterval(sub) === 'year') {
-    await reconcileYearlyExtraVehicleItem(stripe, sub, plan, vehicles);
+    await reconcileYearlyExtraVehicleItem(stripe, sub, plan, vehicles, now);
     return;
   }
   const subId = sub.id;
@@ -240,11 +244,12 @@ async function reconcileYearlyExtraVehicleItem(
   stripe: Stripe,
   sub: Stripe.Subscription,
   plan: PlanDef,
-  vehicles: number
+  vehicles: number,
+  now: number
 ): Promise<void> {
   const subId = sub.id;
   const want = extraVehicleCount(plan, vehicles);
-  const atRenewal = inRenewalWindow(sub);
+  const atRenewal = inRenewalWindow(sub, now);
   const priceId = want > 0 ? await ensureExtraVehiclePrice(stripe, plan, 'year') : null;
   const extras = sub.items.data.filter(isExtraVehicleItem);
 
