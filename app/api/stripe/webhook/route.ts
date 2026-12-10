@@ -4,12 +4,17 @@ import { getStripe, isStripeEnabled, appBaseUrl } from '@/lib/billing/stripe';
 import { createAdminClient } from '@/lib/supabase/server';
 import { sendEmail, renderBrandedEmail, isEmailConfigured } from '@/lib/email';
 import {
+  countFleetVehicles,
+  extraVehicleCount,
   isExtraVehicleItem,
   subscriptionInterval,
   subscriptionPeriodEnd,
   syncExtraVehicleBillingSafe,
 } from '@/lib/billing/vehicle-billing';
-import { recordBillingInterval } from '@/lib/billing/checkout';
+import { isCancelling, recordSubscriptionBilling } from '@/lib/billing/subscription-mirror';
+import { getPlans } from '@/lib/billing/plans-data';
+import { annualPerVehiclePrice, getPlanDef } from '@/lib/billing/plans';
+import { formatEuro, formatLongDate, sendRenewalReminderEmail } from '@/lib/email/renewal';
 
 // Stripe needs the Node runtime (crypto) and the raw, unbuffered request body.
 export const runtime = 'nodejs';
@@ -25,8 +30,14 @@ export const dynamic = 'force-dynamic';
  *
  * Handled events:
  *   checkout.session.completed     → activate the chosen plan
- *   customer.subscription.updated  → mirror status / plan / period end
+ *   customer.subscription.updated  → mirror status / plan / period end /
+ *                                    interval / pending cancellation / amount
+ *                                    (renewals arrive here too)
  *   customer.subscription.deleted  → mark the fleet cancelled (locks dashboard)
+ *   invoice.upcoming               → remind yearly fleets before they renew
+ *                                    (the event must be enabled on the
+ *                                    endpoint in Stripe; lead time is set in
+ *                                    Stripe's billing settings)
  */
 export async function POST(request: Request) {
   if (!isStripeEnabled()) {
@@ -67,6 +78,10 @@ export async function POST(request: Request) {
       }
       case 'customer.subscription.deleted': {
         await handleSubscriptionChange(event.data.object as Stripe.Subscription, true);
+        break;
+      }
+      case 'invoice.upcoming': {
+        await handleUpcomingInvoice(stripe, event.data.object as Stripe.Invoice);
         break;
       }
       default:
@@ -196,15 +211,16 @@ async function handleCheckoutCompleted(stripe: Stripe, session: Stripe.Checkout.
     throw error;
   }
 
-  // Monthly or yearly — best-effort, separate from activation.
-  if (sub) await recordBillingInterval(orgId, subscriptionInterval(sub));
+  // Monthly/yearly, a pending cancellation and the amount — best-effort,
+  // separate from activation.
+  if (sub) await recordSubscriptionBilling(orgId, sub);
 
   // Cars added while they were on the payment page.
   await syncExtraVehicleBillingSafe(orgId);
 
   // Best-effort confirmation email — never let a mail failure fail the webhook
   // (that would make Stripe retry and re-activate).
-  await sendPaymentConfirmationEmail(stripe, session, orgId, planKey);
+  await sendPaymentConfirmationEmail(stripe, session, orgId, planKey, sub);
 }
 
 /** Send the "your plan is active" email to the paying customer. Never throws. */
@@ -212,7 +228,8 @@ async function sendPaymentConfirmationEmail(
   stripe: Stripe,
   session: Stripe.Checkout.Session,
   orgId: string,
-  planKey: string
+  planKey: string,
+  sub: Stripe.Subscription | null
 ) {
   try {
     if (!isEmailConfigured()) return;
@@ -238,20 +255,27 @@ async function sendPaymentConfirmationEmail(
     const planName = (plan?.name as string | undefined) ?? planKey;
     const amount =
       session.amount_total != null
-        ? new Intl.NumberFormat('en-IE', {
-            style: 'currency',
-            currency: (session.currency ?? 'eur').toUpperCase(),
-          }).format(session.amount_total / 100)
+        ? formatEuro(session.amount_total / 100, session.currency ?? 'eur')
         : null;
-    const priceUnit = (plan?.price_unit as string | null | undefined) ?? null;
+    // The plan's display suffix ('/ mo') only describes monthly billing.
+    const yearly = sub
+      ? subscriptionInterval(sub) === 'year'
+      : session.metadata?.billing_interval === 'year';
+    const priceUnit = yearly ? 'per year' : ((plan?.price_unit as string | null | undefined) ?? null);
     const amountLine = amount ? ` (${amount}${priceUnit ? ` ${priceUnit}` : ''})` : '';
+    const periodEnd = sub ? subscriptionPeriodEnd(sub) : null;
+    const renewalLine =
+      yearly && periodEnd
+        ? `\n\nYour plan renews automatically on ${formatLongDate(new Date(periodEnd * 1000))}. You can change or cancel it from the billing screen before then.`
+        : '';
 
     const html = renderBrandedEmail({
       heading: 'Payment received',
       greeting: org?.name ? `Hi ${org.name} team,` : undefined,
       body:
-        `Your payment was successful and your ${planName} plan is now active${amountLine}.\n\n` +
-        `You can manage your subscription, update your card or view invoices any time from the billing screen.`,
+        `Your payment was successful and your ${planName} plan is now active${amountLine}.` +
+        renewalLine +
+        `\n\nYou can manage your subscription, update your card or view invoices any time from the billing screen.`,
       actionUrl: `${appBaseUrl()}/billing`,
       actionLabel: 'Go to billing',
       footnote: 'Thanks for subscribing. A receipt from Stripe may also arrive separately.',
@@ -260,6 +284,79 @@ async function sendPaymentConfirmationEmail(
     await sendEmail({ to: email, subject: `Your ${planName} plan is active`, html });
   } catch (err) {
     console.error('stripe webhook: payment confirmation email failed:', err);
+  }
+}
+
+/**
+ * Stripe is about to bill a renewal. Yearly fleets that will actually renew
+ * get a reminder with what they'll be charged; everything else is ignored.
+ * Throws only before anything is sent (so a retry can't double-send).
+ */
+async function handleUpcomingInvoice(stripe: Stripe, invoice: Stripe.Invoice) {
+  const ref = invoice.parent?.subscription_details?.subscription;
+  const subId = typeof ref === 'string' ? ref : ref?.id;
+  if (!subId) return;
+
+  const sub = await stripe.subscriptions.retrieve(subId);
+  if (subscriptionInterval(sub) !== 'year') return;
+  if (isCancelling(sub) || !['active', 'trialing', 'past_due'].includes(sub.status)) return;
+
+  await sendRenewalReminder(stripe, sub);
+}
+
+/** Work out the renewal amount and email the billing contact. Never throws. */
+async function sendRenewalReminder(stripe: Stripe, sub: Stripe.Subscription) {
+  try {
+    if (!isEmailConfigured()) return;
+
+    const admin = createAdminClient();
+    const orgId = sub.metadata?.organization_id;
+    const orgQuery = admin.from('organizations').select('id, name, plan');
+    const { data: org } = orgId
+      ? await orgQuery.eq('id', orgId).maybeSingle()
+      : await orgQuery.eq('stripe_subscription_id', sub.id).maybeSingle();
+    if (!org) {
+      console.warn('stripe webhook: renewal reminder — no fleet for subscription', sub.id);
+      return;
+    }
+
+    const plan = getPlanDef(await getPlans(), org.plan as string);
+    const periodEnd = subscriptionPeriodEnd(sub);
+    const base = sub.items.data.find((it) => !isExtraVehicleItem(it));
+    if (!plan || !periodEnd || base?.price.unit_amount == null) {
+      console.warn('stripe webhook: renewal reminder — missing plan, renewal date or price for', sub.id);
+      return;
+    }
+
+    const custId = typeof sub.customer === 'string' ? sub.customer : sub.customer.id;
+    const cust = await stripe.customers.retrieve(custId);
+    const email = 'deleted' in cust && cust.deleted ? null : cust.email;
+    if (!email) {
+      console.warn('stripe webhook: renewal reminder — no email on customer', custId);
+      return;
+    }
+
+    // The plan renews at the price they're on; extra vehicles are set to the
+    // count they run on the renewal date, at this year's rate.
+    const vehicles = await countFleetVehicles(org.id as string);
+    const extraVehicles = extraVehicleCount(plan, vehicles);
+    const perExtraVehicle = annualPerVehiclePrice(plan);
+    const baseCents = base.price.unit_amount;
+    const totalCents = baseCents + extraVehicles * Math.round((perExtraVehicle ?? 0) * 100);
+
+    await sendRenewalReminderEmail({
+      to: email,
+      fleetName: (org.name as string | null) ?? null,
+      planName: plan.name,
+      renewsOn: new Date(periodEnd * 1000),
+      vehicles,
+      basePrice: baseCents / 100,
+      extraVehicles,
+      perExtraVehicle,
+      total: totalCents / 100,
+    });
+  } catch (err) {
+    console.error('stripe webhook: renewal reminder failed:', err);
   }
 }
 
@@ -292,12 +389,11 @@ async function handleSubscriptionChange(sub: Stripe.Subscription, deleted: boole
     throw error;
   }
 
-  // A plan switch (e.g. in the Stripe portal) changes the per-car price.
-  // Idempotent, so the update our own sync triggers settles immediately.
-  if (!deleted && sub.status !== 'canceled') {
-    for (const row of (updated || []) as { id: string }[]) {
-      await recordBillingInterval(row.id, subscriptionInterval(sub));
-      await syncExtraVehicleBillingSafe(row.id);
-    }
+  for (const row of (updated || []) as { id: string }[]) {
+    // Monthly/yearly, a pending cancellation and the amount — best-effort.
+    await recordSubscriptionBilling(row.id, sub);
+    // A plan switch (e.g. in the Stripe portal) changes the per-car price.
+    // Idempotent, so the update our own sync triggers settles immediately.
+    if (!deleted && sub.status !== 'canceled') await syncExtraVehicleBillingSafe(row.id);
   }
 }

@@ -19,6 +19,7 @@ import { createAdminClient } from '@/lib/supabase/server';
 import { offersAnnual, planRank, type BillingInterval, type PlanDef } from './plans';
 import { getPlans } from './plans-data';
 import { getStripe, appBaseUrl } from './stripe';
+import { recordSubscriptionBilling } from './subscription-mirror';
 import {
   countFleetVehicles,
   ensureExtraVehiclePrice,
@@ -408,19 +409,6 @@ async function startCheckout(
   return { url: session.url };
 }
 
-/**
- * Mirror how often the fleet is billed onto organizations.billing_interval.
- * Best-effort and kept apart from the plan/status write, so activating a paid
- * plan never depends on it (e.g. before 20261210_annual_billing.sql has run).
- */
-export async function recordBillingInterval(orgId: string, interval: BillingInterval): Promise<void> {
-  const { error } = await createAdminClient()
-    .from('organizations')
-    .update({ billing_interval: interval })
-    .eq('id', orgId);
-  if (error) console.error(`could not record billing interval for org ${orgId}:`, error.message);
-}
-
 const PLAN_CHANGE_FAILED = 'Could not change your plan. Please try again or contact support.';
 const YEARLY_TO_MONTHLY =
   'You’re on yearly billing, so switching to monthly happens at your renewal date. Contact us and we’ll set it up.';
@@ -479,7 +467,7 @@ async function changeExistingSubscription(
       }
       await syncExtraVehicleBilling(orgId, { planKey: plan.id });
       await admin.from('organizations').update(activated).eq('id', orgId);
-      await recordBillingInterval(orgId, interval);
+      // Interval and amount are mirrored by the webhook these changes trigger.
     } catch (e) {
       console.error(`plan change failed for org ${orgId}:`, e);
       return { error: PLAN_CHANGE_FAILED };
@@ -514,7 +502,7 @@ async function changeExistingSubscription(
       items.push(keep ? { id: keep.id, quantity } : { price: extraPrice, quantity });
     }
 
-    await stripe.subscriptions.update(subId, {
+    const updated = await stripe.subscriptions.update(subId, {
       items,
       // Charge the prorated difference now rather than on an invoice up to a
       // year away; if the payment fails the update is rejected as a whole.
@@ -523,7 +511,8 @@ async function changeExistingSubscription(
       metadata: { organization_id: orgId, plan: plan.id, billing_interval: interval },
     });
     await admin.from('organizations').update(activated).eq('id', orgId);
-    await recordBillingInterval(orgId, interval);
+    // Right away, so the billing page shows yearly as soon as they land on it.
+    await recordSubscriptionBilling(orgId, updated);
   } catch (e) {
     console.error(`plan change (${currentInterval} → ${interval}) failed for org ${orgId}:`, describe(e));
     const err = e as { type?: string; statusCode?: number } | null;
