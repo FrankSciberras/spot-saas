@@ -11,7 +11,9 @@
 //   ROVORA_GPS_ADMIN_PASSWORD  its password
 //   ROVORA_GPS_DEVICE_HOST     optional — host trackers send to (default: URL's host)
 //   ROVORA_GPS_DEVICE_PORT     optional — default 5027 (Traccar's Teltonika port)
-//   ROVORA_GPS_PRICE_EUR       optional — monthly price per tracker, default 3
+//   ROVORA_GPS_PRICE_EUR       optional — monthly price per tracker. Default 0:
+//                              trackers are included with the vehicles, so
+//                              nothing extra is billed
 // Without the first three, the "Rovora GPS" option simply isn't shown.
 //
 // SERVER ONLY (reads secrets).
@@ -46,14 +48,14 @@ export function hostedGpsConfig(): HostedGpsConfig | null {
     return null;
   }
   const port = Number(process.env.ROVORA_GPS_DEVICE_PORT || 5027);
-  const price = Number(process.env.ROVORA_GPS_PRICE_EUR || 3);
+  const price = Number(process.env.ROVORA_GPS_PRICE_EUR || 0);
   return {
     apiUrl: `${url.origin}${url.pathname.replace(/\/+$/, '')}`,
     adminEmail,
     adminPassword,
     deviceHost: process.env.ROVORA_GPS_DEVICE_HOST?.trim() || url.hostname,
     devicePort: Number.isInteger(port) && port > 0 ? port : 5027,
-    priceEur: Number.isFinite(price) && price >= 0 ? price : 3,
+    priceEur: Number.isFinite(price) && price >= 0 ? price : 0,
   };
 }
 

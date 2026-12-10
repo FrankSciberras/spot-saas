@@ -1,11 +1,14 @@
 // =============================================================================
 // STRIPE — ROVORA GPS TRACKER CHARGES (server only)
 // =============================================================================
-// Every tracker on Rovora's own GPS server (gps_devices.provider = 'rovora')
-// costs ROVORA_GPS_PRICE_EUR a month (default €3). In Stripe that's one more
-// subscription item, on a product with the FIXED id `rovora_gps_trackers`,
-// whose quantity is the fleet's tracker count — the same pattern as the
-// extra-vehicles add-on (lib/billing/vehicle-billing.ts).
+// Trackers on Rovora's own GPS server (gps_devices.provider = 'rovora') are
+// INCLUDED with the vehicles by default: ROVORA_GPS_PRICE_EUR is unset or 0,
+// so nothing here bills anything and any old tracker line is taken off.
+//
+// Only if ROVORA_GPS_PRICE_EUR is set does each tracker cost that much a month.
+// In Stripe that's one more subscription item, on a product with the FIXED id
+// `rovora_gps_trackers`, whose quantity is the fleet's tracker count — the same
+// pattern as the extra-vehicles add-on (lib/billing/vehicle-billing.ts).
 //
 // syncGpsTrackerBilling() is idempotent. It runs after a tracker is added or
 // removed, after checkout and on every subscription change (webhook). A fleet
@@ -15,8 +18,8 @@
 //
 // Yearly subscriptions: Stripe bills every line of a subscription on the same
 // interval, so a yearly fleet's trackers are on a yearly price — twelve months
-// at the monthly price (the yearly discount in the 08 Dec 2026 brief covers
-// plans and extra vehicles only). They follow the extra-vehicle yearly rules:
+// at the monthly price, 20% off like the plans and extra vehicles (brief
+// 08 Dec 2026). They follow the extra-vehicle yearly rules:
 // a tracker added mid-year is charged straight away for the rest of the year,
 // one removed stays billed until renewal, and the billing-renewals cron sets
 // the exact count just before the year renews.
@@ -34,17 +37,19 @@ export { GPS_TRACKER_PRODUCT_ID, isGpsTrackerItem };
 
 const CURRENCY = 'eur';
 const BILLED_STATUSES = new Set(['active', 'trialing', 'past_due']);
+/** Yearly discount on a tracker price, the same 20% as plans and extra vehicles. */
+const ANNUAL_TRACKER_DISCOUNT = 0.2;
 
-/** Monthly price per tracker in EUR, or null when Rovora GPS isn't set up / is free. */
+/** Monthly price per tracker in EUR, or null when Rovora GPS isn't set up / trackers are included. */
 export function gpsTrackerPriceEur(): number | null {
   const cfg = hostedGpsConfig();
   return cfg && cfg.priceEur > 0 ? cfg.priceEur : null;
 }
 
-/** Yearly price per tracker in EUR — twelve months, no yearly discount — or null. */
+/** Yearly price per tracker in EUR — twelve months, 20% off — or null. */
 export function annualGpsTrackerPriceEur(): number | null {
   const monthly = gpsTrackerPriceEur();
-  return monthly ? Math.round(monthly * 12 * 100) / 100 : null;
+  return monthly ? Math.round(monthly * 12 * (1 - ANNUAL_TRACKER_DISCOUNT) * 100) / 100 : null;
 }
 
 /** Price per tracker in EUR on `interval` billing, or null. */

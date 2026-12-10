@@ -64,7 +64,7 @@ Coolify → the Rovora app → **Environment Variables** → add:
 | `ROVORA_GPS_ADMIN_EMAIL` | the email from step 5 |
 | `ROVORA_GPS_ADMIN_PASSWORD` | the password from step 5 |
 
-Optional: `ROVORA_GPS_PRICE_EUR` (default **3**).
+Optional: `ROVORA_GPS_PRICE_EUR` — leave it unset: trackers are included with the vehicles (default **0**, nothing extra billed). Set it only to charge per tracker.
 
 Then **Redeploy** the Rovora app. "Rovora GPS — plug-and-play trackers" now appears at the top of **GPS Trackers** (`/fleet/gps`).
 
@@ -101,6 +101,6 @@ If it stays on "Waiting for first signal": check the SIM has data and SMS, the A
 
 - Each fleet gets a hidden, **read-only** Traccar user (created by Rovora; can't add devices). Its random password is stored encrypted in `gps_connections` (provider `rovora`), and positions are read with the normal Traccar adapter — so the GPS server itself keeps fleets apart.
 - Only Rovora's admin login creates trackers and links them to a fleet. Traccar ignores trackers it doesn't know.
-- Billing: `rovora_gps_trackers` subscription item, quantity = trackers (`lib/billing/gps-billing.ts`).
+- Billing: included with the vehicles by default. Only if `ROVORA_GPS_PRICE_EUR` is set: a `rovora_gps_trackers` subscription item, quantity = trackers (`lib/billing/gps-billing.ts`).
 - Privacy: `organizations.gps_hide_off_shift` (on by default) — cars only show, and their route is only kept, while a driver is on shift in them.
 - Code: `lib/gps/hosted/*`, `lib/gps/providers/rovora.ts`, `app/fleet/gps/RovoraGpsPanel.tsx`.

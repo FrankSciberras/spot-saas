@@ -37,7 +37,7 @@ export interface RenewalReminderInput {
   extraVehicles: number;
   /** Yearly price per extra vehicle (EUR); null when the plan has none. */
   perExtraVehicle: number | null;
-  /** Trackers on Rovora's own GPS server (billed per tracker). */
+  /** Trackers on Rovora's own GPS server — only when a per-tracker price is set (included by default). */
   gpsTrackers?: number;
   /** Yearly price per Rovora GPS tracker (EUR); null when not charged. */
   perGpsTracker?: number | null;

@@ -49,7 +49,7 @@ export const ROADMAP: RoadmapItem[] = [
     status: 'in-progress',
     area: 'Live tracking',
     title: 'Rovora GPS: plug-in trackers without a separate provider',
-    text: 'Add a Teltonika tracker by its IMEI and it reports straight to Rovora, billed per tracker on your Rovora invoice. For fleets that want a device in the car but no second GPS subscription to manage.',
+    text: 'Add a Teltonika tracker by its IMEI and it reports straight to Rovora, included with your vehicles at no extra charge. For fleets that want a device in the car but no second GPS subscription to manage.',
     note: 'Rolling out',
   },
 

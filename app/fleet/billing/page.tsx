@@ -130,8 +130,9 @@ export default async function FleetBillingPage() {
   const extraVehicles = (d?: PlanDef) =>
     perVehicle(d) != null ? Math.max(0, billing.vehicles - (d!.includedVehicles ?? 0)) : 0;
   const basePrice = (d: PlanDef) => (yearly ? (d.annualPriceAmount as number) : d.priceAmount);
-  // Rovora GPS trackers are billed per tracker on top of the plan, on the same
-  // interval (a year of trackers on yearly billing).
+  // Rovora GPS trackers are included with the vehicles unless a per-tracker
+  // price is set (ROVORA_GPS_PRICE_EUR); then they're billed on top of the
+  // plan, on the same interval (a year of trackers on yearly billing).
   const gpsPrice = selfServe ? gpsTrackerPriceFor(yearly ? 'year' : 'month') : null;
   const gpsTotal = gpsPrice && gpsTrackers > 0 ? gpsPrice * gpsTrackers : 0;
   const gpsNote = gpsTotal
