@@ -39,7 +39,7 @@ const UPSTREAM_TIMEOUT_MS = 25_000;
 
 // Honest fallback used whenever we can't produce a live answer — never leaves
 // the visitor stranded; always routes them to a human.
-const FALLBACK = `I can't reach the assistant right now, sorry about that. Leave your details below and a real person will get straight back to you — or email us at ${SALES_EMAIL}. You can also get started free right here in the meantime; it takes a minute and needs no card.
+const FALLBACK = `I can't reach the assistant right now, sorry about that. Leave your details below and a real person will get straight back to you — or email us at ${SALES_EMAIL}. You can also get started free right here in the meantime; it takes a minute.
 
 [[chips: human | trial]]`;
 

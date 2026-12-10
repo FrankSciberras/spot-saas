@@ -5,8 +5,12 @@
 // which nobody sees if they haven't signed in lately. The first a fleet heard
 // of the end was the dashboard locking behind the Billing page.
 //
-//   ending  ~3 days before the free period ends
-//   ended   the first day or two after it ended (dashboard now locked)
+//   ending    ~3 days before the free period ends
+//   ended     the first day or two after it ended (dashboard now locked)
+//   charging  ~3 days before a CARD free period ends (signed up with a card
+//             up front): says when the card will be charged, how much, and
+//             how to cancel before then — so the first charge is never a
+//             surprise (card networks expect this reminder too).
 //
 // Each is sent once per admin per fleet (lifecycle_emails). Says only what is
 // true: the dashboard locks until a plan is chosen, nothing is charged
@@ -21,13 +25,18 @@ export interface TrialEmailInput {
   to: string;
   fullName?: string | null;
   fleetName: string;
-  stage: 'ending' | 'ended';
+  stage: 'ending' | 'ended' | 'charging';
   /** When the free period ends / ended (ISO). */
   endsAt: string;
   vehicles: number;
   drivers: number;
-  /** The plan that fits the fleet's current size, if the catalogue has one. */
+  /**
+   * ending / ended: the plan that fits the fleet's current size.
+   * charging: the plan they're on, and `price` = what the card will be charged.
+   */
   plan: { name: string; price: string; custom: boolean } | null;
+  /** charging only: 'Visa ending 4242', when known. */
+  card?: string | null;
 }
 
 const inbox = () => process.env.CONTACT_INBOX || 'hello@rovora.eu';
@@ -47,6 +56,8 @@ export function buildTrialEmail(input: TrialEmailInput): { subject: string; html
       ? `For a fleet your size that's our ${input.plan.name} plan, priced with you — reply and we'll sort it out.`
       : `For a fleet your size that's ${input.plan.name}, at ${input.plan.price}.`
     : '';
+
+  if (input.stage === 'charging') return buildChargingEmail(input, date, first);
 
   let subject: string;
   let body: string;
@@ -89,6 +100,40 @@ export function buildTrialEmail(input: TrialEmailInput): { subject: string; html
     `You're getting this because you're an admin of ${input.fleetName} on ${name}, which is on the free trial.`,
   ].join('\n');
 
+  return { subject, html, text };
+}
+
+/** Card free period ending: the heads-up before the first charge. */
+function buildChargingEmail(
+  input: TrialEmailInput,
+  date: string,
+  first: string | undefined
+): { subject: string; html: string; text: string } {
+  const name = appName();
+  const base = appUrl();
+  const what = input.plan ? `${input.plan.price} for the ${input.plan.name} plan` : 'your plan';
+  const to = input.card ? ` to your ${input.card}` : ' to the card you added';
+  const subject = `Your free period ends on ${date}`;
+  const body =
+    `Your free period for ${input.fleetName} ends on ${date}. From then we'll charge ${what}${to}, and every month after that.\n\n` +
+    `Happy with ${name}? There's nothing to do — everything keeps running without a break.\n\n` +
+    `Don't want to continue? Cancel any time before ${date} from Billing and plan in your dashboard and you won't be charged anything. You can also switch to a different plan there.`;
+  const footnote = `You're getting this because you're an admin of ${input.fleetName} on ${name}, which is in its free period.`;
+
+  const html = renderBrandedEmail({
+    heading: subject,
+    greeting: first ? `Hi ${first},` : 'Hi there,',
+    preheader: `Cancel before ${date} and you won't be charged.`,
+    body,
+    actionUrl: `${base}/fleet/billing`,
+    actionLabel: 'Review billing',
+    showLinkFallback: false,
+    footnote,
+  });
+  const text = [
+    subject, '', first ? `Hi ${first},` : 'Hi there,', '', body, '',
+    `Review billing or cancel: ${base}/fleet/billing`, '', footnote,
+  ].join('\n');
   return { subject, html, text };
 }
 

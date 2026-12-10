@@ -31,7 +31,7 @@ export default async function DeepPage({ content: c }: { content: DeepContent })
           </div>
           <div className="hero-micro">
             <span><span className="ck">✓</span> {trial.freeLabel}</span>
-            <span><span className="ck">✓</span> No card required</span>
+            <span><span className="ck">✓</span> {trial.cardChip}</span>
             <span><span className="ck">✓</span> Set up in an afternoon</span>
           </div>
           <div className={styles.proof}>

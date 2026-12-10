@@ -78,7 +78,7 @@ export default async function AboutPage() {
 
       <CtaBand
         title="Come see what a calmer fleet feels like."
-        body={`Get your ${trial.first} free — no card, no lock-in — or book a demo and we’ll walk you through it.`}
+        body={`Get your ${trial.first} free — ${trial.cardRequired ? 'cancel before it ends and pay nothing' : 'no card, no lock-in'} — or book a demo and we’ll walk you through it.`}
       />
     </FeatureShell>
   );

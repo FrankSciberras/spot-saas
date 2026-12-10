@@ -49,7 +49,7 @@ export function buildInactivityEmail(input: InactivityEmailInput): { subject: st
     input.onTrial && input.trialDaysLeft > 0
       ? emailBlocks.callout(
           `${input.trialDaysLeft} free day${input.trialDaysLeft === 1 ? '' : 's'} left.`,
-          'No card is needed and nothing happens automatically when it ends — you just choose a plan if you want to keep going.',
+          'Every feature is switched on while it lasts. Choose or change your plan any time from Billing.',
         )
       : '';
 
@@ -95,7 +95,7 @@ export function buildInactivityEmail(input: InactivityEmailInput): { subject: st
     'OR LET US DO IT WITH YOU',
     ...helpOptions.map((h) => `- ${h.title}: ${h.href}`),
     '',
-    input.onTrial && input.trialDaysLeft > 0 ? `${input.trialDaysLeft} free day${input.trialDaysLeft === 1 ? '' : 's'} left. No card needed.` : '',
+    input.onTrial && input.trialDaysLeft > 0 ? `${input.trialDaysLeft} free day${input.trialDaysLeft === 1 ? '' : 's'} left.` : '',
     `Reply "not now" and we won't check in again.`,
   ].filter((l) => l !== undefined).join('\n');
 

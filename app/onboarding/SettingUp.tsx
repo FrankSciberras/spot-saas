@@ -5,6 +5,8 @@ import { DEFAULT_FLEET_NAME } from '@/lib/onboarding';
 import styles from './onboarding.module.css';
 
 const STEPS = ['Creating your fleet', 'Switching on every feature', 'Opening your dashboard'];
+/** Card up front: the last stop before the dashboard is Stripe's card page. */
+const CHECKOUT_STEPS = ['Creating your fleet', 'Switching on every feature', 'Opening the secure card page'];
 
 /**
  * The loading card between "Create my fleet" and the dashboard.
@@ -18,8 +20,11 @@ export default function SettingUp({
   phase,
   fleetName,
   next,
+  toCheckout = false,
 }: {
   phase: 'creating' | 'opening';
+  /** 'creating' only: heading to Stripe to add a card next, not the dashboard. */
+  toCheckout?: boolean;
   fleetName: string;
   /** 'opening' only: where we're headed, for a fallback link if the forward stalls. */
   next?: string;
@@ -49,7 +54,7 @@ export default function SettingUp({
         {phase === 'creating' ? 'This only takes a few seconds.' : 'Taking you to your dashboard…'}
       </p>
       <ol className={styles.setupSteps}>
-        {STEPS.map((label, i) => {
+        {(toCheckout ? CHECKOUT_STEPS : STEPS).map((label, i) => {
           const state = i < done ? 'done' : i === done ? 'working' : 'todo';
           return (
             <li key={label} className={styles.setupStep} data-state={state}>

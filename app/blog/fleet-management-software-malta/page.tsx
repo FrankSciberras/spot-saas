@@ -106,7 +106,7 @@ export default function Page() {
                 hours of settlement work a week and catches one missed renewal a year, it has paid
                 for a per-vehicle subscription several times over. Rovora&rsquo;s{' '}
                 <Link href="/#pricing">per-vehicle pricing</Link> is public, and you can start free
-                with no card.
+                with no lock-in.
               </p>
             </>
           ),

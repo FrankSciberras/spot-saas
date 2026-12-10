@@ -163,7 +163,7 @@ export default function LandingPage({ plans, trialOffer }: { plans: PlanDef[]; t
                 <Link className="btn btn-primary btn-lg" href={START_TRIAL}>{startLabel}</Link>
                 <WalkthroughButton video={WALKTHROUGH} />
               </div>
-              <p className="trial-note">{trial.span} free <span aria-hidden="true">·</span> No card required</p>
+              <p className="trial-note">{trial.span} free <span aria-hidden="true">·</span> {trial.cardChip}</p>
             </div>
             <figure className="home-hero-shot">
               <div className="app-shot">
@@ -328,13 +328,13 @@ export default function LandingPage({ plans, trialOffer }: { plans: PlanDef[]; t
               <Link className="btn btn-primary btn-lg" href={START_TRIAL}>{startLabel}</Link>
               <Link className="btn btn-ghost btn-lg" href="/contact?topic=demo#form">Request a 15-minute demo</Link>
             </div>
-            <span className="final-note">No card required</span>
+            <span className="final-note">{trial.cardChip}</span>
           </div>
         </section>
 
         <MarketingFooter onHome />
       </div>
-      <MobileTrialBar />
+      <MobileTrialBar note={trial.cardRequired ? 'Cancel any time' : 'No card required'} />
       <RovoraSupportChat trialOffer={trialOffer} />
     </div>
   );

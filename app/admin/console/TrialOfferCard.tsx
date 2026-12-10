@@ -113,6 +113,7 @@ export default function TrialOfferCard({ offer }: { offer: TrialOffer }) {
   const [promoDays, setPromoDays] = useState(String(offer.promo?.days ?? 90));
   const [endsOn, setEndsOn] = useState(savedPromoLive ? offer.promo?.endsOn ?? '' : '');
   const [label, setLabel] = useState(offer.promo?.label ?? '');
+  const [cardRequired, setCardRequired] = useState(offer.cardRequired);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const [isPending, startTransition] = useTransition();
@@ -125,6 +126,7 @@ export default function TrialOfferCard({ offer }: { offer: TrialOffer }) {
       : {
           standardDays,
           promo: promoOn ? { days: campaignDays as number, endsOn: endsOn || null, label: label.trim() || null } : null,
+          cardRequired,
         };
   const preview = draft ? trialCopy(draft) : null;
   const badge = preview ? promoHeadline(preview) : null;
@@ -148,6 +150,7 @@ export default function TrialOfferCard({ offer }: { offer: TrialOffer }) {
   const nowLine = live.promo
     ? `New sign-ups get ${live.span} free${live.promo.label ? ` (${live.promo.label})` : ''}${live.promo.endsToday ? ' until the end of today' : live.promo.endsLabel ? ` until the end of ${live.promo.endsLabel}` : ''}, then back to ${live.promo.usualSpan}.`
     : `New sign-ups get ${live.span} free.`;
+  const cardLine = live.cardRequired ? ' Card asked up front.' : ' No card asked.';
 
   return (
     <div style={card}>
@@ -159,11 +162,30 @@ export default function TrialOfferCard({ offer }: { offer: TrialOffer }) {
           </div>
         </div>
         <span style={{ fontSize: 12, color: live.promo ? 'var(--accent)' : 'var(--text-2)', background: live.promo ? 'var(--accent-soft)' : 'var(--bg-2)', padding: '5px 10px', borderRadius: 7, maxWidth: '100%' }}>
-          <strong style={{ fontWeight: 600 }}>Right now:</strong> {nowLine}
+          <strong style={{ fontWeight: 600 }}>Right now:</strong> {nowLine}{cardLine}
         </span>
       </div>
 
       <div style={{ borderTop: '1px solid var(--line-1)', padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 9, cursor: 'pointer', fontSize: 13, color: 'var(--text-1)', fontWeight: 500 }}>
+            <input
+              type="checkbox"
+              checked={cardRequired}
+              disabled={isPending}
+              onChange={(e) => { setCardRequired(e.target.checked); touch(); }}
+              style={{ width: 16, height: 16, accentColor: 'var(--accent)' }}
+            />
+            Ask for a card up front
+          </label>
+          <div style={{ fontSize: 12, color: 'var(--text-3)', margin: '4px 0 0 25px', lineHeight: 1.5 }}>
+            {cardRequired
+              ? 'New sign-ups pick a plan and add a card before their dashboard opens. Nothing is charged during the free period; the card is charged automatically when it ends unless they cancel first (from Billing in their dashboard). The website and emails say so.'
+              : 'New sign-ups start free with no card. When the free period ends their dashboard pauses until they choose a plan.'}{' '}
+            Fleets that already signed up keep the way they started.
+          </div>
+        </div>
+
         <div>
           <div style={sectionTitle}>Standard trial</div>
           <DaysPicker value={standard} disabled={isPending} onChange={(v) => { setStandard(v); touch(); }} />

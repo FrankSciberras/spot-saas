@@ -140,6 +140,6 @@ export const BOLT: DeepContent = {
 
   cta: {
     title: 'See your Bolt week without the export.',
-    body: 'Get your {free} free, no card. Connecting Bolt is optional and takes a few minutes.',
+    body: 'Get your {free} free, cancel any time. Connecting Bolt is optional and takes a few minutes.',
   },
 };

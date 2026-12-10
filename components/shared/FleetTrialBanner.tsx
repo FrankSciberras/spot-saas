@@ -54,6 +54,24 @@ export default function FleetTrialBanner() {
     );
   }
 
+  // Card on file, free period running: a heads-up in its last week, so the
+  // first charge is never a surprise. Nothing once they've cancelled.
+  if (trial.freeUntilLabel && !trial.cancelling) {
+    const days = trial.freeDaysLeft ?? 0;
+    if (days > 7) return null;
+    return (
+      <div style={strip(days <= 3)}>
+        <span>
+          Your free period ends {days <= 1 ? 'tomorrow' : `in ${days} days`}, on {trial.freeUntilLabel} — then your{' '}
+          {trial.planName ?? ''} plan is charged to your card. Cancel any time before then and you pay nothing.
+        </span>
+        <Link href="/fleet/billing" style={cta}>
+          Billing →
+        </Link>
+      </div>
+    );
+  }
+
   if (!trial.onTrial || trial.trialExpired) return null;
 
   const urgent = trial.trialDaysLeft <= 5;

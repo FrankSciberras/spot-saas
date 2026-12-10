@@ -14,6 +14,7 @@ import { createAdminClient } from '@/lib/supabase/server';
 import { requirePlatformAdmin } from '@/lib/auth/platform';
 import { TRIAL_PLAN, type Plan } from '@/lib/billing/plans';
 import { getCurrentTrialDays } from '@/lib/billing/trial-offer-data';
+import { moveFreePeriodEnd } from '@/lib/billing/subscription';
 import type { InquiryStatus } from '@/app/admin/console/types';
 
 export interface BulkResult {
@@ -87,10 +88,14 @@ export async function bulkExtendTrialAction(ids: string[], days: number): Promis
   // few at a time rather than all at once.
   for (let i = 0; i < orgs.length; i += 10) {
     const results = await Promise.all(
-      orgs.slice(i, i + 10).map((o) => {
+      orgs.slice(i, i + 10).map(async (o) => {
         const base = o.trial_ends_at ? new Date(o.trial_ends_at as string).getTime() : now;
         // An expired trial is extended from today, not from the day it ended.
         const from = days > 0 ? Math.max(base, now) : base;
+        // Card on file: Stripe's free period moves with it (and the fleet stays on its plan).
+        const moved = await moveFreePeriodEnd(o.id as string, new Date(from + days * DAY));
+        if (moved === 'moved') return { error: null };
+        if (moved !== 'no-card') return { error: { message: `${o.id}: ${moved.error}` } };
         return admin
           .from('organizations')
           .update({ trial_ends_at: new Date(from + days * DAY).toISOString(), plan: TRIAL_PLAN, status: 'active' })

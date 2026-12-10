@@ -28,6 +28,17 @@ function reportOpened() {
   }).catch(() => {});
 }
 
+/** A plan the free period can run on (card up front). */
+export interface PlanOption {
+  id: string;
+  name: string;
+  /** '€55 / month' */
+  price: string;
+  /** '5 vehicles included', or null */
+  note: string | null;
+  popular: boolean;
+}
+
 /**
  * Self-serve set-up: ONE screen, then straight into the dashboard.
  *
@@ -36,8 +47,7 @@ function reportOpened() {
  * the counts only fed a plan suggestion (Billing recommends one from the real
  * fleet), every tool starts switched on (Integrations turns them off), and
  * every fleet starts on the free trial (Billing picks a plan). Each extra
- * screen was another place to give up, and the last one showed price cards
- * straight after promising "no card".
+ * screen was another place to give up.
  *
  * What to do next lives in the dashboard's getting-started checklist. The one
  * extra tap — which ride apps the drivers work on — is optional and costs no
@@ -51,9 +61,18 @@ function reportOpened() {
  * renamed any time in Settings → General (the dashboard checklist reminds them).
  * Once submitted, the card turns into the "Setting up…" loader (SettingUp),
  * which /thank-you/welcome carries on showing until the dashboard opens.
+ *
+ * Card up front (Admin → Trials, when `planOptions` is non-empty): the same
+ * screen also picks the plan (the 'Most popular' one pre-selected), then hands
+ * off to Stripe's page to add the card — €0 today, charged when the free
+ * period ends unless they cancel — and comes back through /thank-you/welcome.
  */
-export default function OnboardingForm({ trial }: { trial: TrialCopy }) {
+export default function OnboardingForm({ trial, planOptions = [] }: { trial: TrialCopy; planOptions?: PlanOption[] }) {
   const promo = promoHeadline(trial);
+  const askCard = planOptions.length > 0;
+  const [plan, setPlan] = useState(
+    () => (planOptions.find((p) => p.popular) ?? planOptions[Math.min(1, planOptions.length - 1)])?.id ?? 'trial',
+  );
   const [name, setName] = useState('');
   // Optional "How did you hear about Rovora?" — feeds Admin → Analytics.
   const [heardAbout, setHeardAbout] = useState('');
@@ -87,7 +106,12 @@ export default function OnboardingForm({ trial }: { trial: TrialCopy }) {
     startTransition(async () => {
       // On success the action redirects (via /thank-you/welcome) into the app;
       // only an error comes back.
-      const result = await completeOnboardingAction(fleetName, 'trial', [], heardAbout || null, platforms);
+      const result = await completeOnboardingAction(fleetName, askCard ? plan : 'trial', [], heardAbout || null, platforms);
+      if (result && 'url' in result && result.url) {
+        // Stripe's page to add the card; the loader stays up until it opens.
+        window.location.assign(result.url);
+        return;
+      }
       if (result && 'error' in result && result.error) {
         setError(result.error);
         setCreating('');
@@ -112,18 +136,25 @@ export default function OnboardingForm({ trial }: { trial: TrialCopy }) {
 
       <div className={styles.stage}>
         {creating ? (
-          <SettingUp phase="creating" fleetName={creating} />
+          <SettingUp phase="creating" fleetName={creating} toCheckout={askCard} />
         ) : (
         <div className={styles.inner} role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
           <div className={styles.head}>
             <div className={styles.brand}>
               <img src="/logo-full.png" alt="Rovora" className={styles.brandLogo} />
             </div>
-            <h1 id="onboarding-title">Name your fleet</h1>
-            <p>
-              That’s all we need — you’ll be in your dashboard in a few seconds.{' '}
-              <strong>{trial.freeLabel}, no card required.</strong>
-            </p>
+            <h1 id="onboarding-title">{askCard ? 'Name your fleet and pick a plan' : 'Name your fleet'}</h1>
+            {askCard ? (
+              <p>
+                Next you’ll add a card on Stripe’s secure page — <strong>€0 today</strong>.{' '}
+                <strong>{trial.freeLabel}, {trial.cardClause}.</strong>
+              </p>
+            ) : (
+              <p>
+                That’s all we need — you’ll be in your dashboard in a few seconds.{' '}
+                <strong>{trial.freeLabel}, {trial.cardClause}.</strong>
+              </p>
+            )}
             {promo && (
               <p className={styles.promo}>
                 <strong>{promo.tag}:</strong> {promo.text}
@@ -147,6 +178,32 @@ export default function OnboardingForm({ trial }: { trial: TrialCopy }) {
               autoFocus
             />
             <p className={styles.fieldHint}>You can change it later in Settings.</p>
+
+            {askCard && (
+              <>
+                <div className={styles.fieldLabel} id="plan-label" style={{ marginTop: 18 }}>
+                  Plan after your free {trial.span}
+                </div>
+                <div className={styles.planOptions} role="radiogroup" aria-labelledby="plan-label">
+                  {planOptions.map((o) => (
+                    <button
+                      key={o.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={plan === o.id}
+                      className={styles.planOption}
+                      onClick={() => setPlan(o.id)}
+                    >
+                      {o.popular && <span className={styles.planOptionBadge}>Most popular</span>}
+                      <span className={styles.planOptionName}>{o.name}</span>
+                      <span className={styles.planOptionPrice}>{o.price}</span>
+                      {o.note && <span className={styles.planOptionNote}>{o.note}</span>}
+                    </button>
+                  ))}
+                </div>
+                <p className={styles.fieldHint}>Switch plans any time, even during your free period.</p>
+              </>
+            )}
 
             <div className={styles.fieldLabel} id="platforms-label" style={{ marginTop: 18 }}>
               Which apps do your drivers work on? <span className={styles.optional}>(optional)</span>
@@ -191,7 +248,7 @@ export default function OnboardingForm({ trial }: { trial: TrialCopy }) {
               style={{ marginTop: 22 }}
               disabled={isPending || !name.trim()}
             >
-              Create my fleet
+              {askCard ? 'Continue — €0 today' : 'Create my fleet'}
             </button>
 
             <div className={styles.skipRow}>
@@ -204,7 +261,14 @@ export default function OnboardingForm({ trial }: { trial: TrialCopy }) {
             <ul className={styles.perks}>
               <li>Every feature switched on — turn tools off any time from Integrations</li>
               <li>Add vehicles and drivers from your dashboard, at your own pace</li>
-              <li>Nothing is charged when the free period ends — you choose a plan only if you want to keep going</li>
+              {askCard ? (
+                <li>
+                  Nothing is charged for {trial.span}. We email you a few days before the first charge — cancel any time
+                  before then from Billing and you pay nothing
+                </li>
+              ) : (
+                <li>Nothing is charged when the free period ends — you choose a plan only if you want to keep going</li>
+              )}
             </ul>
           </form>
 

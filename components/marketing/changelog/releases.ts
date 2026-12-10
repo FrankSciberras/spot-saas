@@ -35,13 +35,48 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-free-period-card',
+    date: '2026-12-10',
+    dateHuman: 'December 2026',
+    title: 'Start free with your card on file, cancel any time before you pay',
+    summary:
+      'New fleets pick a plan and add a card when they sign up. Nothing is charged during the free period, and you can cancel from Billing any time before it ends without paying anything.',
+    highlight: true,
+    items: [
+      {
+        tag: 'new',
+        area: 'Sign-up',
+        text: 'Signing up now asks which plan you want after your free period and takes you to a secure card page. You pay €0 today.',
+      },
+      {
+        tag: 'new',
+        area: 'Billing',
+        text: 'Billing and plan shows when your free period ends, what you’ll pay after it and which card will be charged.',
+      },
+      {
+        tag: 'new',
+        area: 'Billing',
+        text: 'A “Cancel before you’re charged” button on Billing and plan. Cancel any time before your free period ends and you pay nothing, and you can change your mind with “Keep my plan”.',
+      },
+      {
+        tag: 'new',
+        area: 'Notifications',
+        text: 'An email a few days before your first charge says how much it will be and how to cancel. The dashboard shows the same reminder in the last week.',
+      },
+      {
+        tag: 'improved',
+        area: 'Billing',
+        text: 'Choosing a plan while you still have free days keeps them. Your card is first charged when the free period ends, not straight away.',
+      },
+    ],
+  },
+  {
     id: '2026-12-live-now',
     date: '2026-12-02',
     dateHuman: 'December 2026',
     title: 'See what’s happening right now, from your dashboard',
     summary:
       'A new “Live now” card sits next to Earnings: a small live map of your drivers and cars, who’s on shift and what they’re doing, and anything that needs a look, without opening the Live Map.',
-    highlight: true,
     items: [
       {
         tag: 'new',

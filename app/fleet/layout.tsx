@@ -47,7 +47,8 @@ export default async function FleetLayout({
     getPermissionSnapshot(user),
   ]);
 
-  // Locked = expired trial or platform suspension. Outgrowing a paid plan no
+  // Locked = expired trial, a card still to add (card-up-front sign-up) or
+  // platform suspension. Outgrowing a paid plan no
   // longer locks the dashboard (see fleet-billing.ts); it shows a banner and the
   // create endpoints refuse additions instead.
   if (billing.locked) {
@@ -63,6 +64,11 @@ export default async function FleetLayout({
               onTrial: billing.onTrial,
               trialExpired: billing.trialExpired,
               trialDaysLeft: billing.trialDaysLeft,
+              freeDaysLeft: billing.freeDaysLeft,
+              freeUntilLabel: billing.freeUntil
+                ? new Date(billing.freeUntil).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'Europe/Malta' })
+                : null,
+              cancelling: billing.cancelling,
               overLimit: billing.overLimit,
               planName: getPlanDef(plans, billing.plan)?.name ?? billing.plan,
               requiredPlanName: getPlanDef(plans, billing.requiredPlan)?.name ?? billing.requiredPlan,
