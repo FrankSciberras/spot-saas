@@ -20,6 +20,9 @@
 #                          each run costs ~1 Actions minute).
 #   * notification rules — daily 05:00 (doc-expiry / shift-reminder sweep;
 #                          deduped server-side, safe to re-run).
+#   * billing renewals   — daily 03:20 (yearly plans renewing within 36h: bill
+#                          next year for the vehicles they actually run;
+#                          idempotent).
 #   * recurring costs    — daily 04:00 (posts due lease / insurance / road-tax
 #                          lines to every fleet's bookkeeping ledger; idempotent).
 #   * package updates    — Mondays 08:00 (same slot vercel.json intended).
@@ -41,6 +44,7 @@ on:
     - cron: '10 * * * *'    # trip builder (trips/stops + GPS retention)
     - cron: '*/30 * * * *'  # reminders
     - cron: '40 * * * *'    # "still on shift?" check (backup — also runs every minute in-app)
+    - cron: '20 3 * * *'    # daily yearly-plan renewal prep (extra-vehicle count)
     - cron: '0 4 * * *'     # daily recurring bookkeeping costs (repeating bills)
     - cron: '0 5 * * *'     # daily notification rules sweep
     - cron: '0 7 * * *'     # daily "need a hand?" check-in to admins inactive 7+ days
@@ -91,6 +95,13 @@ jobs:
           curl -fsS -m 120 --retry 3 --retry-delay 10 \
             -H "Authorization: Bearer $CRON_SECRET" \
             "$APP_URL/api/cron/shifts"
+
+      - name: Yearly billing renewals (daily)
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '20 3 * * *'
+        run: |
+          curl -fsS -m 120 --retry 3 --retry-delay 10 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$APP_URL/api/cron/billing-renewals"
 
       - name: Recurring bookkeeping costs (daily)
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 4 * * *'

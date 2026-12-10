@@ -6,6 +6,7 @@ import { sendEmail, renderBrandedEmail, isEmailConfigured } from '@/lib/email';
 import {
   isExtraVehicleItem,
   subscriptionInterval,
+  subscriptionPeriodEnd,
   syncExtraVehicleBillingSafe,
 } from '@/lib/billing/vehicle-billing';
 import { recordBillingInterval } from '@/lib/billing/checkout';
@@ -131,15 +132,9 @@ function planKeyForSubscription(sub: Stripe.Subscription): Promise<string | null
 function periodEndIso(sub: Stripe.Subscription): string | null {
   // Since Stripe API 2025-03-31 the billing period lives on each subscription
   // ITEM, not the subscription itself (which is why the old top-level read
-  // always came back null). Take the latest item end; fall back to the legacy
-  // field for any older-shaped payload. Unix seconds → ISO.
-  const items = sub.items?.data ?? [];
-  const itemEnds = items
-    .map((it) => (it as unknown as { current_period_end?: number }).current_period_end)
-    .filter((n): n is number => typeof n === 'number');
-  const legacy = (sub as unknown as { current_period_end?: number }).current_period_end;
-  const end = itemEnds.length ? Math.max(...itemEnds) : legacy;
-  return typeof end === 'number' ? new Date(end * 1000).toISOString() : null;
+  // always came back null) — subscriptionPeriodEnd handles both shapes.
+  const end = subscriptionPeriodEnd(sub);
+  return end != null ? new Date(end * 1000).toISOString() : null;
 }
 
 async function handleCheckoutCompleted(stripe: Stripe, session: Stripe.Checkout.Session) {
