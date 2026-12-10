@@ -181,6 +181,10 @@ export interface PlanRow {
   included_vehicles: number | null;
   /** Price per vehicle beyond `included_vehicles`. NULL = no per-vehicle add-on. */
   per_vehicle_price: number | null;
+  /** Yearly charge for the base plan. NULL = no yearly option (see 20261210_annual_billing.sql). */
+  annual_price_amount: number | null;
+  /** Yearly charge per extra vehicle. NULL = 12 × per_vehicle_price. */
+  annual_per_vehicle_price: number | null;
   features: string[];
   color: string | null;
   cta_label: string | null;
@@ -1128,6 +1132,12 @@ export interface Organization {
   subscription_status: string | null;
   /** End of the current paid period (renewal / expiry), from Stripe. */
   current_period_end: string | null;
+  /** How often the subscription bills, mirrored from Stripe. */
+  billing_interval: 'month' | 'year';
+  /** Cancelled, but still paid up until current_period_end. */
+  cancel_at_period_end: boolean;
+  /** What the subscription charges per interval (base + extra vehicles), in cents. */
+  billing_amount_cents: number | null;
   // Fleet-wide default settlement scheme (percentages, 0–100).
   settlement_driver_share_pct: number;
   settlement_tips_driver_pct: number;

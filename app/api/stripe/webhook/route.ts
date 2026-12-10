@@ -3,7 +3,12 @@ import type Stripe from 'stripe';
 import { getStripe, isStripeEnabled, appBaseUrl } from '@/lib/billing/stripe';
 import { createAdminClient } from '@/lib/supabase/server';
 import { sendEmail, renderBrandedEmail, isEmailConfigured } from '@/lib/email';
-import { isExtraVehicleItem, syncExtraVehicleBillingSafe } from '@/lib/billing/vehicle-billing';
+import {
+  isExtraVehicleItem,
+  subscriptionInterval,
+  syncExtraVehicleBillingSafe,
+} from '@/lib/billing/vehicle-billing';
+import { recordBillingInterval } from '@/lib/billing/checkout';
 
 // Stripe needs the Node runtime (crypto) and the raw, unbuffered request body.
 export const runtime = 'nodejs';
@@ -79,7 +84,8 @@ export async function POST(request: Request) {
 /**
  * Resolve our internal plan key from a subscription's price — first by exact
  * Price id, then by the Price's parent Product id (plans are usually connected
- * by product so a rotated price still maps).
+ * by product so a rotated price — or a yearly one — still maps), then by the
+ * `plan` metadata the app stamps on every price it creates.
  */
 async function planKeyForPrice(price: Stripe.Price | undefined | null): Promise<string | null> {
   if (!price) return null;
@@ -101,6 +107,15 @@ async function planKeyForPrice(price: Stripe.Price | undefined | null): Promise<
       .select('key')
       .eq('stripe_product_id', productId)
       .maybeSingle();
+    if (data?.key) return data.key as string;
+  }
+
+  // e.g. a yearly price created on the product behind a plan's explicit
+  // monthly price, when the plan has no product connected. Only a key that
+  // exists in the catalogue counts.
+  const metaPlan = price.metadata?.plan;
+  if (metaPlan && price.metadata?.kind !== 'extra_vehicles') {
+    const { data } = await admin.from('plans').select('key').eq('key', metaPlan).maybeSingle();
     if (data?.key) return data.key as string;
   }
 
@@ -149,9 +164,10 @@ async function handleCheckoutCompleted(stripe: Stripe, session: Stripe.Checkout.
   let planKey: string | null = null;
   let subStatus: string | null = null;
   let periodEnd: string | null = null;
+  let sub: Stripe.Subscription | null = null;
 
   if (subId) {
-    const sub = await stripe.subscriptions.retrieve(subId);
+    sub = await stripe.subscriptions.retrieve(subId);
     subStatus = sub.status;
     periodEnd = periodEndIso(sub);
     planKey = await planKeyForSubscription(sub);
@@ -184,6 +200,9 @@ async function handleCheckoutCompleted(stripe: Stripe, session: Stripe.Checkout.
     console.error('stripe webhook: failed to activate plan:', error);
     throw error;
   }
+
+  // Monthly or yearly — best-effort, separate from activation.
+  if (sub) await recordBillingInterval(orgId, subscriptionInterval(sub));
 
   // Cars added while they were on the payment page.
   await syncExtraVehicleBillingSafe(orgId);
@@ -282,6 +301,7 @@ async function handleSubscriptionChange(sub: Stripe.Subscription, deleted: boole
   // Idempotent, so the update our own sync triggers settles immediately.
   if (!deleted && sub.status !== 'canceled') {
     for (const row of (updated || []) as { id: string }[]) {
+      await recordBillingInterval(row.id, subscriptionInterval(sub));
       await syncExtraVehicleBillingSafe(row.id);
     }
   }

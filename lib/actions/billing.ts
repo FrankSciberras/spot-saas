@@ -23,25 +23,37 @@ import { createClient } from '@/lib/supabase/server';
 import { getSession } from '@/lib/auth/session';
 import { getFleetBilling } from '@/lib/billing/fleet-billing';
 import { getPlans } from '@/lib/billing/plans-data';
-import { planRank, getPlanDef, hasStripeTarget, type PaidPlan } from '@/lib/billing/plans';
+import {
+  planRank,
+  getPlanDef,
+  hasStripeTarget,
+  offersAnnual,
+  parseBillingInterval,
+  type BillingInterval,
+  type PaidPlan,
+} from '@/lib/billing/plans';
 import { isStripeEnabled } from '@/lib/billing/stripe';
 import { createPlanCheckoutSession, createBillingPortalSession } from '@/lib/billing/checkout';
 
 const ADMIN_ONLY = 'Only a fleet admin can change the plan or manage billing.';
 
 /**
- * Begin moving the active fleet onto `plan`.
+ * Begin moving the active fleet onto `plan`, billed every `interval`.
  *  - Stripe configured + plan has a price → returns a Checkout `url` to redirect to.
  *  - Stripe configured, plan NOT connected → error (never a free activation).
- *  - Stripe not configured (dev) → records the plan directly and redirects to /fleet.
+ *  - Stripe not configured (dev) → records the plan directly and redirects to /fleet
+ *    (the interval isn't recorded there — there's nothing to bill).
  */
 export async function activatePlanAction(
-  plan: PaidPlan
+  plan: PaidPlan,
+  billingInterval: BillingInterval = 'month'
 ): Promise<{ error: string } | { url: string } | void> {
   const session = await getSession();
   if (!session) redirect('/login');
   if (session.role !== 'admin') return { error: ADMIN_ONLY };
   const orgId = session.organization_id;
+  // Server-action arguments come from the browser — never trust the shape.
+  const interval = parseBillingInterval(billingInterval);
 
   // Don't let a fleet pick a plan too small for its current usage.
   const [plans, billing] = await Promise.all([getPlans(), getFleetBilling(orgId)]);
@@ -53,6 +65,9 @@ export async function activatePlanAction(
 
   const planDef = getPlanDef(plans, plan);
   if (!planDef) return { error: 'Unknown plan.' };
+  if (interval === 'year' && !offersAnnual(planDef)) {
+    return { error: `${planDef.name} isn't available with yearly billing.` };
+  }
 
   // Real payment path.
   if (isStripeEnabled()) {
@@ -65,6 +80,7 @@ export async function activatePlanAction(
       orgId,
       email: session.email ?? null,
       plan: planDef,
+      interval,
     });
   }
 

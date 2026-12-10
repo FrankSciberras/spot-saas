@@ -64,6 +64,8 @@ interface Draft {
   maxVehicles: string;
   includedVehicles: string;
   perVehiclePrice: string;
+  annualPriceAmount: string;
+  annualPerVehiclePrice: string;
   features: string; // newline-separated
   color: string;
   ctaLabel: string;
@@ -80,7 +82,7 @@ interface Draft {
 
 const EMPTY_DRAFT: Draft = {
   name: '', blurb: '', priceLabel: '', priceUnit: '/ mo', priceAmount: '', billingNote: '', capLabel: '',
-  maxDrivers: '', maxVehicles: '', includedVehicles: '', perVehiclePrice: '', features: '', color: '', ctaLabel: '', ctaHref: '', isCustom: false, isPopular: false,
+  maxDrivers: '', maxVehicles: '', includedVehicles: '', perVehiclePrice: '', annualPriceAmount: '', annualPerVehiclePrice: '', features: '', color: '', ctaLabel: '', ctaHref: '', isCustom: false, isPopular: false,
   stripePriceId: '', stripeProductId: '',
   apiEnabled: false, apiRateLimitPerMin: '', apiRateLimitPerDay: '', apiMaxKeys: '0',
 };
@@ -98,6 +100,8 @@ function rowToDraft(r: PlanRow): Draft {
     maxVehicles: r.max_vehicles === null ? '' : String(r.max_vehicles),
     includedVehicles: r.included_vehicles === null || r.included_vehicles === undefined ? '' : String(r.included_vehicles),
     perVehiclePrice: r.per_vehicle_price === null || r.per_vehicle_price === undefined ? '' : String(r.per_vehicle_price),
+    annualPriceAmount: r.annual_price_amount == null ? '' : String(r.annual_price_amount),
+    annualPerVehiclePrice: r.annual_per_vehicle_price == null ? '' : String(r.annual_per_vehicle_price),
     features: (r.features ?? []).join('\n'),
     color: r.color ?? '',
     ctaLabel: r.cta_label ?? '',
@@ -126,6 +130,8 @@ function draftToInput(d: Draft): PlanInput {
     maxVehicles: intOrNull(d.maxVehicles),
     includedVehicles: intOrNull(d.includedVehicles),
     perVehiclePrice: d.perVehiclePrice.trim() === '' ? null : Number(d.perVehiclePrice),
+    annualPriceAmount: d.annualPriceAmount.trim() === '' ? null : Number(d.annualPriceAmount),
+    annualPerVehiclePrice: d.annualPerVehiclePrice.trim() === '' ? null : Number(d.annualPerVehiclePrice),
     features: d.features.split('\n').map((f) => f.trim()).filter(Boolean),
     color: d.color,
     ctaLabel: d.ctaLabel,
@@ -190,6 +196,17 @@ const DraftFields = ({ d, set, disabled }: { d: Draft; set: (patch: Partial<Draf
       <div style={field(1, 110)}>
         <label style={lbl}>€ per extra vehicle (blank = none)</label>
         <input style={inp} type="number" value={d.perVehiclePrice} placeholder="—" disabled={disabled} onChange={(e) => set({ perVehiclePrice: e.target.value })} />
+      </div>
+    </div>
+    {/* Yearly billing — exact amounts charged up front once a year. */}
+    <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+      <div style={field(1, 110)}>
+        <label style={lbl}>€ per year (blank = no yearly option)</label>
+        <input style={inp} type="number" step="0.01" value={d.annualPriceAmount} placeholder="—" disabled={disabled} onChange={(e) => set({ annualPriceAmount: e.target.value })} />
+      </div>
+      <div style={field(1, 110)}>
+        <label style={lbl}>€ per extra vehicle / year (blank = 12 × monthly)</label>
+        <input style={inp} type="number" step="0.01" value={d.annualPerVehiclePrice} placeholder="—" disabled={disabled} onChange={(e) => set({ annualPerVehiclePrice: e.target.value })} />
       </div>
     </div>
     <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>

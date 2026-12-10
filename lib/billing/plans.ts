@@ -25,6 +25,14 @@ export type PaidPlan = string;
 
 export const TRIAL_PLAN = 'trial';
 
+/** How often a subscription bills. Matches Stripe's recurring.interval. */
+export type BillingInterval = 'month' | 'year';
+
+/** Narrow untrusted input (form / server-action argument) to a BillingInterval. */
+export function parseBillingInterval(value: unknown): BillingInterval {
+  return value === 'year' ? 'year' : 'month';
+}
+
 export interface PlanDef {
   /** Catalogue key — matches organizations.plan. */
   id: PaidPlan;
@@ -47,6 +55,10 @@ export interface PlanDef {
   includedVehicles: number | null;
   /** Price per vehicle beyond `includedVehicles`. null = no per-vehicle add-on. */
   perVehiclePrice: number | null;
+  /** Yearly charge for the base plan. null = no yearly option. */
+  annualPriceAmount: number | null;
+  /** Yearly charge per extra vehicle. null = 12 × perVehiclePrice (no discount). */
+  annualPerVehiclePrice: number | null;
   features: string[];
   /** Accent colour token or hex. */
   color: string | null;
@@ -96,6 +108,8 @@ export const FALLBACK_PLANS: PlanDef[] = [
     maxVehicles: 6,
     includedVehicles: 3,
     perVehiclePrice: 4,
+    annualPriceAmount: 84,
+    annualPerVehiclePrice: 38.4,
     features: ['Vehicles, drivers & shifts', 'Weekly rosters', 'Live GPS map (basic)', 'Service & damage logging', 'Free driver app', 'Email support'],
     color: 'var(--text-2)',
     ctaLabel: 'Get started free',
@@ -123,6 +137,8 @@ export const FALLBACK_PLANS: PlanDef[] = [
     maxVehicles: 40,
     includedVehicles: 10,
     perVehiclePrice: 3,
+    annualPriceAmount: 336,
+    annualPerVehiclePrice: 28.8,
     features: ['Everything in Starter', 'Full GPS: zones, speed & route playback', 'Speeding & lost-signal alerts', 'Driver settlements & weekly pay', 'Financials & bookkeeping', 'Full document-expiry alerts', 'Priority support'],
     color: 'var(--accent)',
     ctaLabel: 'Get started free',
@@ -150,6 +166,8 @@ export const FALLBACK_PLANS: PlanDef[] = [
     maxVehicles: 75,
     includedVehicles: 30,
     perVehiclePrice: 2,
+    annualPriceAmount: 948,
+    annualPerVehiclePrice: 19.2,
     features: ['Everything in Pro', 'Up to 75 vehicles', 'Guided onboarding', 'We import your data for you', 'First in line for Uber & Bolt integrations'],
     color: '#a78bfa',
     ctaLabel: 'Get started free',
@@ -177,6 +195,8 @@ export const FALLBACK_PLANS: PlanDef[] = [
     maxVehicles: null,
     includedVehicles: null,
     perVehiclePrice: null,
+    annualPriceAmount: null,
+    annualPerVehiclePrice: null,
     features: ['Everything in Fleet', 'Unlimited vehicles', 'Custom volume pricing', 'Dedicated account manager', 'White-glove onboarding & data import', 'Priority integration access'],
     color: '#a78bfa',
     ctaLabel: 'Talk to us',
@@ -233,6 +253,60 @@ export function monthlyPriceFor(plan: PlanDef, vehicles: number): number {
   if (included == null || perVehicle == null) return plan.priceAmount;
   const extra = Math.max(0, vehicles - included);
   return plan.priceAmount + extra * perVehicle;
+}
+
+/** Round to whole cents (28.8 × 5 is 144.00000000000003 in floating point). */
+function cents(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+/** Can this plan be bought yearly? Custom plans and plans without a yearly price can't. */
+export function offersAnnual(plan: PlanDef): boolean {
+  return !plan.isCustom && plan.annualPriceAmount != null && plan.annualPriceAmount > 0;
+}
+
+/**
+ * Yearly charge for one vehicle beyond `includedVehicles`. Falls back to
+ * 12 × the monthly rate when no yearly rate is set, so a missing number never
+ * undercharges. null when the plan has no per-vehicle add-on.
+ */
+export function annualPerVehiclePrice(plan: PlanDef): number | null {
+  if (plan.perVehiclePrice == null) return null;
+  return plan.annualPerVehiclePrice ?? cents(plan.perVehiclePrice * 12);
+}
+
+/**
+ * Yearly charge for a plan at a given vehicle count:
+ *   annualBase + max(0, vehicles − includedVehicles) × annualPerVehicle
+ * null when the plan has no yearly option.
+ * e.g. Pro with 15 vehicles: 336 + 5 × 28.80 = 480.
+ */
+export function annualPriceFor(plan: PlanDef, vehicles: number): number | null {
+  if (!offersAnnual(plan)) return null;
+  const base = plan.annualPriceAmount as number;
+  const included = plan.includedVehicles;
+  const perVehicle = annualPerVehiclePrice(plan);
+  if (included == null || perVehicle == null) return base;
+  const extra = Math.max(0, vehicles - included);
+  return cents(base + extra * perVehicle);
+}
+
+/**
+ * What one billing period costs on `interval`: the monthly charge, or the
+ * full yearly charge. null when the plan isn't sold on that interval.
+ */
+export function priceForInterval(plan: PlanDef, vehicles: number, interval: BillingInterval): number | null {
+  return interval === 'year' ? annualPriceFor(plan, vehicles) : monthlyPriceFor(plan, vehicles);
+}
+
+/**
+ * How much a fleet saves in a year by paying yearly instead of 12 monthly
+ * payments (Pro with 15 vehicles: 12 × 50 − 480 = 120). null without a yearly option.
+ */
+export function annualSavingFor(plan: PlanDef, vehicles: number): number | null {
+  const annual = annualPriceFor(plan, vehicles);
+  if (annual == null) return null;
+  return cents(monthlyPriceFor(plan, vehicles) * 12 - annual);
 }
 
 /** True when a plan is wired to Stripe (an explicit price or a product to resolve). */

@@ -8,17 +8,23 @@
 //
 // Uses the service-role admin client so it can read/write the org's billing
 // columns regardless of RLS. Server-only — never import from a client bundle.
+//
+// Plans can be bought monthly or yearly. Yearly prices live on the same Stripe
+// products as the monthly ones (the monthly price stays the product default),
+// so the webhook maps either back to the plan by product.
 // =============================================================================
 
 import type Stripe from 'stripe';
 import { createAdminClient } from '@/lib/supabase/server';
-import type { PlanDef } from './plans';
+import { offersAnnual, planRank, type BillingInterval, type PlanDef } from './plans';
+import { getPlans } from './plans-data';
 import { getStripe, appBaseUrl } from './stripe';
 import {
   countFleetVehicles,
   ensureExtraVehiclePrice,
   extraVehicleCount,
   isExtraVehicleItem,
+  subscriptionInterval,
   syncExtraVehicleBilling,
 } from './vehicle-billing';
 
@@ -52,15 +58,20 @@ function describe(e: unknown): string {
   return [err?.type, err?.code, err?.message].filter(Boolean).join(' · ') || String(e);
 }
 
-/** Is this Stripe price the monthly `cents` amount the plan advertises? */
-function matchesPlan(p: Stripe.Price, cents: number): boolean {
+/** Is this Stripe price the `cents` amount the plan advertises, billed every `interval`? */
+function matchesPlan(p: Stripe.Price, cents: number, interval: BillingInterval = 'month'): boolean {
   return (
     p.active &&
     p.currency === CURRENCY &&
     p.unit_amount === cents &&
-    p.recurring?.interval === 'month' &&
+    p.recurring?.interval === interval &&
     (p.recurring?.interval_count ?? 1) === 1
   );
+}
+
+/** A Stripe-shaped "not found", so a missing connection takes the same fallback path. */
+function missingError(message: string): Error {
+  return Object.assign(new Error(message), { code: 'resource_missing' });
 }
 
 /**
@@ -133,11 +144,14 @@ async function ensurePlanProduct(stripe: Stripe, plan: PlanDef, clearPrice: bool
  *   3. if that product doesn't exist for this key, our own `rovora_plan_<key>`
  *      product, created and connected on the spot.
  * Returns the price id, or a { error } the caller can surface.
+ * Yearly billing resolves separately — see resolveAnnualPriceId.
  */
 async function resolvePriceId(
   stripe: Stripe,
-  plan: PlanDef
+  plan: PlanDef,
+  interval: BillingInterval = 'month'
 ): Promise<string | CheckoutErr> {
+  if (interval === 'year') return resolveAnnualPriceId(stripe, plan);
   const price = plan.stripePriceId?.trim();
   let staleExplicitPrice = false;
   if (price && price.startsWith('price_')) {
@@ -161,7 +175,7 @@ async function resolvePriceId(
     let resolved: string | null = null;
     try {
       try {
-        if (!productId) throw Object.assign(new Error('no product connected'), { code: 'resource_missing' });
+        if (!productId) throw missingError('no product connected');
         resolved = await syncProductPrice(stripe, productId, plan);
       } catch (e) {
         if (!isMissing(e)) throw e;
@@ -179,6 +193,74 @@ async function resolvePriceId(
   }
 
   return { error: `${plan.name} isn't connected to Stripe yet. Please contact support.` };
+}
+
+/**
+ * The yearly Stripe Price on `productId` for the plan's `annualPriceAmount`,
+ * created when the yearly amount changed (prices are immutable; existing
+ * yearly subscribers keep the price they signed up at). The product's default
+ * price stays the monthly one. Throws resource_missing if the product doesn't
+ * exist for this Stripe key.
+ */
+async function syncAnnualPrice(stripe: Stripe, productId: string, plan: PlanDef): Promise<string> {
+  const cents = Math.round((plan.annualPriceAmount ?? 0) * 100);
+  const product = await stripe.products.retrieve(productId);
+  if (product.name !== plan.name) {
+    await stripe.products.update(productId, { name: plan.name });
+  }
+  const existing = await stripe.prices.list({ product: productId, active: true, limit: 100 });
+  const price =
+    existing.data.find((p) => matchesPlan(p, cents, 'year')) ??
+    (await stripe.prices.create({
+      product: productId,
+      currency: CURRENCY,
+      unit_amount: cents,
+      recurring: { interval: 'year' },
+      metadata: { plan: plan.id, interval: 'year' },
+    }));
+  return price.id;
+}
+
+/**
+ * Resolve the yearly Stripe Price id to charge for a plan. It goes on the same
+ * product as the monthly price:
+ *   1. the connected `stripeProductId` (or a `prod_…` pasted in the price field),
+ *   2. else the product behind an explicit monthly `stripePriceId`,
+ *   3. else, if that product doesn't exist for this key, our own
+ *      `rovora_plan_<key>` product, created and connected on the spot.
+ * The explicit monthly price override is never charged on yearly billing.
+ */
+async function resolveAnnualPriceId(stripe: Stripe, plan: PlanDef): Promise<string | CheckoutErr> {
+  if (!offersAnnual(plan)) {
+    return { error: `${plan.name} isn't available with yearly billing. Please choose monthly or contact support.` };
+  }
+  const price = plan.stripePriceId?.trim() || null;
+  let productId = plan.stripeProductId?.trim() || (price?.startsWith('prod_') ? price : null);
+  if (!productId && !price) {
+    return { error: `${plan.name} isn't connected to Stripe yet. Please contact support.` };
+  }
+
+  try {
+    if (!productId && price?.startsWith('price_')) {
+      try {
+        const p = await stripe.prices.retrieve(price);
+        productId = typeof p.product === 'string' ? p.product : p.product.id;
+      } catch (e) {
+        if (!isMissing(e)) throw e;
+      }
+    }
+    try {
+      if (!productId) throw missingError('no product connected');
+      return await syncAnnualPrice(stripe, productId, plan);
+    } catch (e) {
+      if (!isMissing(e)) throw e;
+      return await syncAnnualPrice(stripe, await ensurePlanProduct(stripe, plan, false), plan);
+    }
+  } catch (e) {
+    // Never charge an amount the customer wasn't shown.
+    console.error(`Stripe yearly price sync failed for plan ${plan.id}:`, describe(e));
+    return { error: CHECKOUT_FAILED };
+  }
 }
 
 /**
@@ -226,7 +308,8 @@ async function ensureCustomer(
 }
 
 /**
- * Create a subscription Checkout Session for `plan` on behalf of `orgId`.
+ * Create a subscription Checkout Session for `plan` on behalf of `orgId`,
+ * billed every `interval` (monthly unless the fleet chose yearly).
  * The caller is responsible for authorising the org/admin first.
  */
 export async function createPlanCheckoutSession(opts: {
@@ -234,16 +317,17 @@ export async function createPlanCheckoutSession(opts: {
   orgName?: string | null;
   email?: string | null;
   plan: PlanDef;
+  interval?: BillingInterval;
 }): Promise<CheckoutOk | CheckoutErr> {
-  const { orgId, orgName = null, email = null, plan } = opts;
+  const { orgId, orgName = null, email = null, plan, interval = 'month' } = opts;
 
   // Any Stripe refusal (bad key, missing object, network) comes back as a
   // message on the billing page — an exception here used to take the whole
   // page down to the error screen.
   try {
-    return await startCheckout(orgId, orgName, email, plan);
+    return await startCheckout(orgId, orgName, email, plan, interval);
   } catch (e) {
-    console.error(`checkout failed for org ${orgId}, plan ${plan.id}:`, describe(e));
+    console.error(`checkout failed for org ${orgId}, plan ${plan.id} (${interval}):`, describe(e));
     return { error: CHECKOUT_FAILED };
   }
 }
@@ -252,29 +336,32 @@ async function startCheckout(
   orgId: string,
   orgName: string | null,
   email: string | null,
-  plan: PlanDef
+  plan: PlanDef,
+  interval: BillingInterval
 ): Promise<CheckoutOk | CheckoutErr> {
   const stripe = getStripe();
 
-  // Resolve the recurring Price to charge: an explicit price wins, otherwise
-  // fall back to the connected product's default price.
-  const priceId = await resolvePriceId(stripe, plan);
+  // Resolve the recurring Price to charge: monthly → an explicit price wins,
+  // otherwise the connected product's default price; yearly → the product's
+  // yearly price.
+  const priceId = await resolvePriceId(stripe, plan, interval);
   if (typeof priceId !== 'string') return priceId; // { error }
 
   const base = appBaseUrl();
 
   // Already subscribed → change the plan on that subscription instead of
   // opening a second one (the card on file is billed, prorated).
-  const changed = await changeExistingSubscription(stripe, orgId, plan, priceId);
+  const changed = await changeExistingSubscription(stripe, orgId, plan, priceId, interval);
   if (changed) return changed;
 
   const customerId = await ensureCustomer(orgId, orgName, email);
 
-  // Vehicles beyond what the plan includes are a second line, charged per car.
+  // Vehicles beyond what the plan includes are a second line, charged per car
+  // on the same interval as the plan (Stripe bills every item together).
   const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = [{ price: priceId, quantity: 1 }];
   const extra = extraVehicleCount(plan, await countFleetVehicles(orgId));
   if (extra > 0) {
-    const extraPrice = await ensureExtraVehiclePrice(stripe, plan).catch((e) => {
+    const extraPrice = await ensureExtraVehiclePrice(stripe, plan, interval).catch((e) => {
       console.error(`extra-vehicle price sync failed for plan ${plan.id}:`, e);
       return undefined;
     });
@@ -291,11 +378,24 @@ async function startCheckout(
     // Both the session and the resulting subscription carry the org + plan so
     // the webhook can map the payment back to the right fleet/tier.
     client_reference_id: orgId,
-    metadata: { organization_id: orgId, plan: plan.id },
+    metadata: { organization_id: orgId, plan: plan.id, billing_interval: interval },
     subscription_data: {
-      metadata: { organization_id: orgId, plan: plan.id },
+      metadata: { organization_id: orgId, plan: plan.id, billing_interval: interval },
     },
-    allow_promotion_codes: true,
+    // Yearly is already discounted — promo codes are for monthly only so the
+    // two don't stack.
+    allow_promotion_codes: interval === 'month',
+    ...(interval === 'year'
+      ? {
+          custom_text: {
+            submit: {
+              message:
+                'You pay for a full year today, and your plan renews automatically each year. ' +
+                'You can cancel any time before the renewal date from your billing settings.',
+            },
+          },
+        }
+      : {}),
     billing_address_collection: 'auto',
     // Public stop first so Google Tag Manager can count the purchase.
     success_url: `${base}/thank-you/subscribed?plan=${encodeURIComponent(plan.id)}`,
@@ -309,20 +409,51 @@ async function startCheckout(
 }
 
 /**
- * Move a fleet that already has a live subscription onto `plan` in place: swap
- * the base item's price, then re-sync the extra-vehicles item for the new plan.
+ * Mirror how often the fleet is billed onto organizations.billing_interval.
+ * Best-effort and kept apart from the plan/status write, so activating a paid
+ * plan never depends on it (e.g. before 20261210_annual_billing.sql has run).
+ */
+export async function recordBillingInterval(orgId: string, interval: BillingInterval): Promise<void> {
+  const { error } = await createAdminClient()
+    .from('organizations')
+    .update({ billing_interval: interval })
+    .eq('id', orgId);
+  if (error) console.error(`could not record billing interval for org ${orgId}:`, error.message);
+}
+
+const PLAN_CHANGE_FAILED = 'Could not change your plan. Please try again or contact support.';
+const YEARLY_TO_MONTHLY =
+  'You’re on yearly billing, so switching to monthly happens at your renewal date. Contact us and we’ll set it up.';
+const YEARLY_DOWNGRADE =
+  'You’re on yearly billing, so moving to a smaller plan happens at your renewal date. Contact us and we’ll set it up.';
+const PAYMENT_DECLINED =
+  'The payment didn’t go through, so your plan hasn’t changed. Check your card under “Manage billing” and try again.';
+
+/**
+ * Move a fleet that already has a live subscription onto `plan` in place.
  * Returns null when there's no live subscription (→ normal Checkout).
+ *
+ *  - monthly → monthly: swap the base item's price, then re-sync the
+ *    extra-vehicles item; the difference lands on the next monthly invoice.
+ *  - monthly → yearly, or a bigger plan while yearly: swap the base AND the
+ *    extra-vehicles items in ONE update (every item must bill on the same
+ *    interval) and charge the difference now, crediting unused time. A yearly
+ *    upgrade keeps the renewal date; monthly → yearly starts the year today.
+ *    If the card is declined nothing changes.
+ *  - yearly → monthly, or a smaller plan while yearly: refused for now — those
+ *    take effect at renewal and are set up by hand in Stripe.
  */
 async function changeExistingSubscription(
   stripe: Stripe,
   orgId: string,
   plan: PlanDef,
-  priceId: string
+  priceId: string,
+  interval: BillingInterval
 ): Promise<CheckoutOk | CheckoutErr | null> {
   const admin = createAdminClient();
   const { data: org } = await admin
     .from('organizations')
-    .select('stripe_subscription_id')
+    .select('stripe_subscription_id, plan')
     .eq('id', orgId)
     .maybeSingle();
   const subId = org?.stripe_subscription_id as string | null | undefined;
@@ -333,22 +464,71 @@ async function changeExistingSubscription(
   const baseItem = sub.items.data.find((it) => !isExtraVehicleItem(it));
   if (!baseItem) return null;
 
-  try {
-    if (baseItem.price.id !== priceId) {
-      await stripe.subscriptions.update(subId, {
-        items: [{ id: baseItem.id, price: priceId }],
-        proration_behavior: 'create_prorations',
-        metadata: { organization_id: orgId, plan: plan.id },
-      });
+  const currentInterval = subscriptionInterval(sub);
+  const activated = { plan: plan.id, status: 'active', plan_activated_at: new Date().toISOString() };
+
+  // Monthly → monthly: unchanged from before yearly billing existed.
+  if (currentInterval === 'month' && interval === 'month') {
+    try {
+      if (baseItem.price.id !== priceId) {
+        await stripe.subscriptions.update(subId, {
+          items: [{ id: baseItem.id, price: priceId }],
+          proration_behavior: 'create_prorations',
+          metadata: { organization_id: orgId, plan: plan.id, billing_interval: interval },
+        });
+      }
+      await syncExtraVehicleBilling(orgId, { planKey: plan.id });
+      await admin.from('organizations').update(activated).eq('id', orgId);
+      await recordBillingInterval(orgId, interval);
+    } catch (e) {
+      console.error(`plan change failed for org ${orgId}:`, e);
+      return { error: PLAN_CHANGE_FAILED };
     }
-    await syncExtraVehicleBilling(orgId, { planKey: plan.id });
-    await admin
-      .from('organizations')
-      .update({ plan: plan.id, status: 'active', plan_activated_at: new Date().toISOString() })
-      .eq('id', orgId);
+    return { url: `${appBaseUrl()}/billing?checkout=success` };
+  }
+
+  if (currentInterval === 'year' && interval === 'month') return { error: YEARLY_TO_MONTHLY };
+  // Already on this yearly price: nothing to change (and no mid-year vehicle credit).
+  if (currentInterval === 'year' && baseItem.price.id === priceId) {
+    return { url: `${appBaseUrl()}/billing?checkout=success` };
+  }
+  if (currentInterval === 'year') {
+    const plans = await getPlans();
+    if (planRank(plans, plan.id) < planRank(plans, (org?.plan as string | undefined) ?? plan.id)) {
+      return { error: YEARLY_DOWNGRADE };
+    }
+  }
+
+  try {
+    // Extra vehicles for the NEW plan, on the new interval.
+    const quantity = extraVehicleCount(plan, await countFleetVehicles(orgId));
+    const extraPrice = quantity > 0 ? await ensureExtraVehiclePrice(stripe, plan, interval) : null;
+    const extras = sub.items.data.filter(isExtraVehicleItem);
+    const keep = extraPrice ? extras.find((it) => it.price.id === extraPrice) : undefined;
+
+    const items: Stripe.SubscriptionUpdateParams.Item[] = [{ id: baseItem.id, price: priceId }];
+    for (const it of extras) {
+      if (it !== keep) items.push({ id: it.id, deleted: true });
+    }
+    if (extraPrice) {
+      items.push(keep ? { id: keep.id, quantity } : { price: extraPrice, quantity });
+    }
+
+    await stripe.subscriptions.update(subId, {
+      items,
+      // Charge the prorated difference now rather than on an invoice up to a
+      // year away; if the payment fails the update is rejected as a whole.
+      proration_behavior: 'always_invoice',
+      payment_behavior: 'error_if_incomplete',
+      metadata: { organization_id: orgId, plan: plan.id, billing_interval: interval },
+    });
+    await admin.from('organizations').update(activated).eq('id', orgId);
+    await recordBillingInterval(orgId, interval);
   } catch (e) {
-    console.error(`plan change failed for org ${orgId}:`, e);
-    return { error: 'Could not change your plan. Please try again or contact support.' };
+    console.error(`plan change (${currentInterval} → ${interval}) failed for org ${orgId}:`, describe(e));
+    const err = e as { type?: string; statusCode?: number } | null;
+    if (err?.type === 'StripeCardError' || err?.statusCode === 402) return { error: PAYMENT_DECLINED };
+    return { error: PLAN_CHANGE_FAILED };
   }
   return { url: `${appBaseUrl()}/billing?checkout=success` };
 }

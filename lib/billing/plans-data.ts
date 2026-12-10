@@ -29,6 +29,8 @@ function mapRow(r: PlanRow): PlanDef {
     maxVehicles: r.max_vehicles,
     includedVehicles: r.included_vehicles ?? null,
     perVehiclePrice: r.per_vehicle_price != null ? Number(r.per_vehicle_price) : null,
+    annualPriceAmount: r.annual_price_amount != null ? Number(r.annual_price_amount) : null,
+    annualPerVehiclePrice: r.annual_per_vehicle_price != null ? Number(r.annual_per_vehicle_price) : null,
     features: r.features ?? [],
     color: r.color,
     ctaLabel: r.cta_label,

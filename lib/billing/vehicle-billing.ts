@@ -11,11 +11,15 @@
 // and current plan. It's idempotent and called after a vehicle is added or
 // removed, after checkout, and on every subscription change from the webhook.
 // Changes are prorated onto the next invoice.
+//
+// Yearly subscriptions use a yearly price on the same add-on product (every
+// item on a subscription must bill on the same interval), so the interval is
+// read from the subscription's base item.
 // =============================================================================
 
 import type Stripe from 'stripe';
 import { createAdminClient } from '@/lib/supabase/server';
-import { getPlanDef, type PlanDef } from './plans';
+import { annualPerVehiclePrice, getPlanDef, type BillingInterval, type PlanDef } from './plans';
 import { getPlans } from './plans-data';
 import { getStripe, isStripeEnabled } from './stripe';
 
@@ -31,6 +35,12 @@ export function isExtraVehicleItem(item: Stripe.SubscriptionItem): boolean {
   return !!id && id.startsWith(EXTRA_PRODUCT_PREFIX);
 }
 
+/** How often a subscription bills, read from its base (plan) item. */
+export function subscriptionInterval(sub: Stripe.Subscription): BillingInterval {
+  const base = sub.items.data.find((it) => !isExtraVehicleItem(it)) ?? sub.items.data[0];
+  return base?.price.recurring?.interval === 'year' ? 'year' : 'month';
+}
+
 /** Vehicles the fleet pays extra for on this plan. */
 export function extraVehicleCount(plan: PlanDef, vehicles: number): number {
   if (plan.isCustom || plan.includedVehicles == null) return 0;
@@ -39,17 +49,21 @@ export function extraVehicleCount(plan: PlanDef, vehicles: number): number {
 }
 
 /**
- * The monthly Stripe Price for one extra vehicle on `plan`, creating the
- * add-on product / a new price when the plan's per-vehicle price changed.
- * null when the plan has no per-vehicle charge.
+ * The Stripe Price for one extra vehicle on `plan`, billed every `interval`,
+ * creating the add-on product / a new price when the plan's per-vehicle price
+ * changed. The monthly price stays the product's default. null when the plan
+ * has no per-vehicle charge.
  */
 export async function ensureExtraVehiclePrice(
   stripe: Stripe,
-  plan: PlanDef
+  plan: PlanDef,
+  interval: BillingInterval = 'month'
 ): Promise<string | null> {
   if (plan.isCustom || plan.includedVehicles == null) return null;
   if (!plan.perVehiclePrice || plan.perVehiclePrice <= 0) return null;
-  const cents = Math.round(plan.perVehiclePrice * 100);
+  const amount = interval === 'year' ? annualPerVehiclePrice(plan) : plan.perVehiclePrice;
+  if (!amount || amount <= 0) return null;
+  const cents = Math.round(amount * 100);
   const productId = `${EXTRA_PRODUCT_PREFIX}${plan.id}`;
   const name = `${plan.name} — extra vehicles`;
 
@@ -74,7 +88,7 @@ export async function ensureExtraVehiclePrice(
   const matches = (p: Stripe.Price) =>
     p.currency === CURRENCY &&
     p.unit_amount === cents &&
-    p.recurring?.interval === 'month' &&
+    p.recurring?.interval === interval &&
     (p.recurring?.interval_count ?? 1) === 1;
   const price =
     prices.data.find((p) => p.id === defaultId && matches(p)) ??
@@ -83,10 +97,10 @@ export async function ensureExtraVehiclePrice(
       product: productId,
       currency: CURRENCY,
       unit_amount: cents,
-      recurring: { interval: 'month' },
-      metadata: { plan: plan.id, kind: 'extra_vehicles' },
+      recurring: { interval },
+      metadata: { plan: plan.id, kind: 'extra_vehicles', interval },
     }));
-  if (price.id !== defaultId) {
+  if (interval === 'month' && price.id !== defaultId) {
     await stripe.products.update(productId, { default_price: price.id });
   }
   return price.id;
@@ -141,7 +155,7 @@ export async function reconcileExtraVehicleItem(
 ): Promise<void> {
   const subId = sub.id;
   const quantity = extraVehicleCount(plan, vehicles);
-  const priceId = quantity > 0 ? await ensureExtraVehiclePrice(stripe, plan) : null;
+  const priceId = quantity > 0 ? await ensureExtraVehiclePrice(stripe, plan, subscriptionInterval(sub)) : null;
   const extras = sub.items.data.filter(isExtraVehicleItem);
   const keep = priceId ? extras.find((it) => it.price.id === priceId) : undefined;
 

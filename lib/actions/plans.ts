@@ -42,6 +42,10 @@ export interface PlanInput {
   maxVehicles?: number | null;
   includedVehicles?: number | null;
   perVehiclePrice?: number | null;
+  /** Yearly charge for the base plan. null = no yearly option. */
+  annualPriceAmount?: number | null;
+  /** Yearly charge per extra vehicle. null = 12 × perVehiclePrice. */
+  annualPerVehiclePrice?: number | null;
   features?: string[];
   color?: string | null;
   ctaLabel?: string | null;
@@ -63,6 +67,11 @@ export interface PlanInput {
   apiMaxKeys?: number;
 }
 
+/** A positive finite amount, else null (blank / 0 / NaN = not set). */
+function positiveOrNull(n: number | null): number | null {
+  return n != null && Number.isFinite(n) && n > 0 ? n : null;
+}
+
 /** Map a PlanInput to DB columns, omitting undefined keys (partial updates). */
 function toColumns(input: PlanInput): Record<string, unknown> {
   const col: Record<string, unknown> = {};
@@ -77,6 +86,8 @@ function toColumns(input: PlanInput): Record<string, unknown> {
   if (input.maxVehicles !== undefined) col.max_vehicles = input.maxVehicles;
   if (input.includedVehicles !== undefined) col.included_vehicles = input.includedVehicles;
   if (input.perVehiclePrice !== undefined) col.per_vehicle_price = input.perVehiclePrice;
+  if (input.annualPriceAmount !== undefined) col.annual_price_amount = positiveOrNull(input.annualPriceAmount);
+  if (input.annualPerVehiclePrice !== undefined) col.annual_per_vehicle_price = positiveOrNull(input.annualPerVehiclePrice);
   if (input.features !== undefined) col.features = input.features.map((f) => f.trim()).filter(Boolean);
   if (input.color !== undefined) col.color = input.color?.trim() || null;
   if (input.ctaLabel !== undefined) col.cta_label = input.ctaLabel?.trim() || null;

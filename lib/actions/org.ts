@@ -20,7 +20,13 @@ import { findOpenShift } from '@/lib/auth/open-shift';
 import type { Plan } from '@/lib/billing/plans';
 import { getPlans } from '@/lib/billing/plans-data';
 import { getCurrentTrialDays } from '@/lib/billing/trial-offer-data';
-import { getPlanDef, hasStripeTarget } from '@/lib/billing/plans';
+import {
+  getPlanDef,
+  hasStripeTarget,
+  offersAnnual,
+  parseBillingInterval,
+  type BillingInterval,
+} from '@/lib/billing/plans';
 import { isStripeEnabled } from '@/lib/billing/stripe';
 import { createPlanCheckoutSession } from '@/lib/billing/checkout';
 import { sendWelcomeEmail } from '@/lib/email/welcome';
@@ -75,7 +81,9 @@ export async function completeOnboardingAction(
   plan: Plan = 'trial',
   disabledModules: string[] = [],
   /** Optional "How did you hear about Rovora?" answer (HEARD_ABOUT_OPTIONS id). */
-  heardAbout: string | null = null
+  heardAbout: string | null = null,
+  /** Monthly or yearly billing for a paid `plan`. */
+  billingInterval: BillingInterval = 'month'
 ): Promise<{ error: string } | { url: string } | void> {
   const trimmed = name?.trim();
   if (!trimmed) return { error: 'Fleet name is required' };
@@ -158,6 +166,9 @@ export async function completeOnboardingAction(
   if (plan !== 'trial') {
     const plans = await getPlans();
     const planDef = getPlanDef(plans, plan);
+    // Untrusted argument; a plan without a yearly price falls back to monthly.
+    const requested = parseBillingInterval(billingInterval);
+    const interval: BillingInterval = requested === 'year' && planDef && offersAnnual(planDef) ? 'year' : 'month';
 
     // Stripe configured + the plan has a price → send to Checkout. The fleet
     // stays on its trial until payment is confirmed by the webhook, so if the
@@ -168,6 +179,7 @@ export async function completeOnboardingAction(
         orgName: trimmed,
         email: user.email ?? null,
         plan: planDef,
+        interval,
       });
       if ('url' in result) {
         revalidatePath('/', 'layout');
