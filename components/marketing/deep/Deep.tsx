@@ -268,7 +268,7 @@ export async function PriceStrip() {
           <div className={styles.priceText}>
             <span className={styles.priceKicker}>What it costs</span>
             <p>
-              Every price is on the site. {trial.freeLabel}, {trial.cardRequired ? 'cancel before it ends and pay nothing' : 'no card, cancel any time'}.
+              Every price is on the site. {trial.freeLabel}, {trial.cardRequired ? 'cancel before it ends and pay nothing' : 'cancel any time'}.
             </p>
           </div>
           <ul className={styles.pricePlans}>

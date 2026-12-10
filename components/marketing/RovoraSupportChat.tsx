@@ -261,7 +261,7 @@ function greeting(trial: TrialCopy): Msg {
     id: 0,
     from: 'bot',
     text: promo
-      ? `Hi! 👋 I'm Rovora's assistant. **${promo.tag}:** ${promo.text}. Tell me how many vehicles you run and I'll tell you exactly what it would cost — or claim it right now${trial.cardRequired ? '' : ', no card needed'}.`
+      ? `Hi! 👋 I'm Rovora's assistant. **${promo.tag}:** ${promo.text}. Tell me how many vehicles you run and I'll tell you exactly what it would cost — or claim it right now.`
       : `Hi! 👋 I'm Rovora's assistant. Tell me how many vehicles you run and I'll tell you exactly what it would cost — or get started free right now — ${trial.first} free, ${trial.cardClause}.`,
     chips: ['trial'],
     asks: ['What would 8 cars cost?', 'How does driver pay work?', 'Do I need GPS trackers?'],
@@ -898,7 +898,7 @@ function SignupPanel({ trial, onClose, onDone }: { trial: TrialCopy; onClose: ()
           <p className="chat-form-fine">
             {trial.cardRequired
               ? `${trial.span} free · €0 today · cancel before it ends and pay nothing.`
-              : `${trial.span} free · no card required · cancel any time.`}{' '}
+              : `${trial.span} free · cancel any time.`}{' '}
             By continuing you agree to our{' '}
             <a href="/terms">terms</a> and <a href="/privacy">privacy policy</a>.
           </p>

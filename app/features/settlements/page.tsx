@@ -168,7 +168,7 @@ export default async function SettlementsFeaturePage() {
 
       <CtaBand
         title="Give your weekly payroll back to the week."
-        body={`Get your ${trial.first} free — ${trial.cardRequired ? 'cancel before it ends and pay nothing' : 'no card, no lock-in'}. Run your first reconciled settlement this afternoon.`}
+        body={`Get your ${trial.first} free — ${trial.cardRequired ? 'cancel before it ends and pay nothing' : 'no lock-in'}. Run your first reconciled settlement this afternoon.`}
       />
     </FeatureShell>
   );

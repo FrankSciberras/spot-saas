@@ -14,7 +14,7 @@ export default function SignupAside({ trial, testimonial }: { trial: TrialCopy; 
   const perks = [
     trial.cardRequired
       ? `${trial.freeLabel} with every feature — €0 today, and cancel before it ends to pay nothing`
-      : `${trial.freeLabel} with every feature — no card, nothing charged when it ends`,
+      : `${trial.freeLabel} with every feature — cancel any time`,
     'Live in an afternoon: add vehicles and drivers, or send us a spreadsheet and we’ll import it',
     'Works with earnings from Uber, Bolt and eCabs',
     'Your data is encrypted, hosted in the EU, and exportable any time',

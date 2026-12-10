@@ -89,7 +89,7 @@ export function buildWelcomeEmail(input: WelcomeEmailInput): { subject: string; 
           `Free for your ${trialFirstPhrase(input.trialDays ?? TRIAL_DAYS)}.`,
           input.cardUpFront
             ? 'Nothing is charged until your free period ends. Cancel any time before then from Billing and you pay nothing.'
-            : 'Every feature is unlocked and no card is needed. Pick a plan whenever you are ready from Billing.',
+            : 'Every feature is unlocked. Pick a plan whenever you are ready from Billing.',
         )
       : '') +
     emailBlocks.sectionTitle('Get set up in four steps') +

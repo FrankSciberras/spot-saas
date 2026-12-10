@@ -334,7 +334,7 @@ export default function LandingPage({ plans, trialOffer }: { plans: PlanDef[]; t
 
         <MarketingFooter onHome />
       </div>
-      <MobileTrialBar note={trial.cardRequired ? 'Cancel any time' : 'No card required'} />
+      <MobileTrialBar note="Cancel any time" />
       <RovoraSupportChat trialOffer={trialOffer} />
     </div>
   );

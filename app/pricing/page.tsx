@@ -113,7 +113,7 @@ export default async function PricingPage() {
 
       <CtaBand
         title="Try it on your own fleet first"
-        body={`Use Rovora free for ${trial.span} with your real vehicles and drivers. ${trial.cardRequired ? "No sales call — if it doesn't fit, cancel before it ends and pay nothing." : "No card, no sales call — if it doesn't fit, walk away."}`}
+        body={`Use Rovora free for ${trial.span} with your real vehicles and drivers. ${trial.cardRequired ? "No sales call — if it doesn't fit, cancel before it ends and pay nothing." : "No sales call — if it doesn't fit, walk away."}`}
       />
     </FeatureShell>
   );

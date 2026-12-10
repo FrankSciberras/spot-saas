@@ -20,7 +20,8 @@
 //
 // cardRequired: new sign-ups add a card at the start (Stripe Checkout with the
 // free days as a Stripe trial). Nothing is charged until the free period ends,
-// and cancelling before then costs nothing. Off = the older "no card" sign-up.
+// and cancelling before then costs nothing. Off = sign-up without a card.
+// Customer copy never says "no card required" in either mode (Dec 2026).
 // =============================================================================
 
 import { TRIAL_DAYS } from './plans';
@@ -70,12 +71,12 @@ export interface TrialCopy {
   cardRequired: boolean;
   /**
    * Short tick-line about the card:
-   * 'Cancel before it ends, pay nothing' | 'No card required'.
+   * 'Cancel before it ends, pay nothing' | 'Cancel any time'.
    */
   cardChip: string;
   /**
    * Lower-case clause to follow the free span, e.g. `${freeLabel}, ${cardClause}.`:
-   * 'cancel before it ends and pay nothing' | 'no card needed'.
+   * 'cancel before it ends and pay nothing' | 'cancel any time'.
    */
   cardClause: string;
   /** The campaign that's running, or null when it's the standard trial. */
@@ -183,8 +184,8 @@ export function trialCopy(offer: TrialOffer, now: Date = new Date()): TrialCopy 
     freeLabel: `F${first.slice(1)} free`,
     lengthAdj: trialLengthAdj(days),
     cardRequired: offer.cardRequired,
-    cardChip: offer.cardRequired ? 'Cancel before it ends, pay nothing' : 'No card required',
-    cardClause: offer.cardRequired ? 'cancel before it ends and pay nothing' : 'no card needed',
+    cardChip: offer.cardRequired ? 'Cancel before it ends, pay nothing' : 'Cancel any time',
+    cardClause: offer.cardRequired ? 'cancel before it ends and pay nothing' : 'cancel any time',
     promo: live
       ? {
           label: live.label,

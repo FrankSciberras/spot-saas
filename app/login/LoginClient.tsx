@@ -411,7 +411,7 @@ function LoginPageContent({ trial, testimonial }: SignupExtras) {
     mode === 'login'
       ? 'Sign in to your Rovora fleet dashboard.'
       : mode === 'signup'
-        ? `${trial.freeLabel}, every feature included. ${trial.cardRequired ? 'Cancel before it ends and pay nothing.' : 'No card, cancel any time.'}`
+        ? `${trial.freeLabel}, every feature included. ${trial.cardRequired ? 'Cancel before it ends and pay nothing.' : 'Cancel any time.'}`
         : mode === 'confirm'
           ? 'Tap the link in the email we sent you, or enter the code below.'
           : resetSentTo

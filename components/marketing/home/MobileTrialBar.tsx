@@ -7,7 +7,7 @@ import { useNavViewer } from '../useNavViewer';
 
 /**
  * Phone-only bar pinned to the bottom of the homepage: "Start my free trial ·
- * No card required" (or "Cancel any time" when sign-up asks for a card). It
+ * Cancel any time". It
  * appears once the hero's own buttons have scrolled away, and never for
  * someone who is already signed in.
  */

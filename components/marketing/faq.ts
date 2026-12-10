@@ -19,7 +19,7 @@ export function homeFaq(trial: TrialCopy): FaqItem[] {
         }
       : {
           q: 'What happens when the free period ends?',
-          a: `The current offer gives you ${trial.span} to try Rovora without entering a card. Choose a paid plan if you want to continue. Nothing is charged when the free period ends.`,
+          a: `The current offer gives you ${trial.span} to try Rovora free. Choose a paid plan if you want to continue. Nothing is charged when the free period ends.`,
         },
     {
       q: 'Can I bring my existing fleet records?',
