@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/server';
 import { isPlatformAdmin } from '@/lib/auth/platform';
-import { isStripeEnabled } from '@/lib/billing/stripe';
+import { getStripe, isStripeEnabled } from '@/lib/billing/stripe';
 import { RENEWAL_WINDOW_MS, syncExtraVehicleBilling } from '@/lib/billing/vehicle-billing';
+import { sendDueRenewalReminders, type ReminderRun } from '@/lib/billing/renewal-reminder';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +21,9 @@ const LOOKBACK_MS = 48 * 60 * 60 * 1000;
  * It runs the normal extra-vehicle sync for every yearly fleet whose period
  * ends within the renewal window; inside that window the sync sets the exact
  * count with no proration. Idempotent — safe to run late or twice.
+ *
+ * It also emails each yearly fleet a reminder 14 days before it renews
+ * (lib/billing/renewal-reminder), once per renewal.
  *
  * Authorization (either is accepted):
  *   1. A scheduler presents the shared secret:
@@ -67,7 +71,21 @@ export async function GET(request: Request) {
       }
     }
 
-    return NextResponse.json({ ok: errors.length === 0, checked: orgs.length, errors });
+    // Reminders run separately so a problem there never stops the renewal sync.
+    let reminders: ReminderRun | { error: string };
+    try {
+      reminders = await sendDueRenewalReminders(getStripe(), now);
+    } catch (e) {
+      console.error('billing-renewals: renewal reminders failed:', e);
+      reminders = { error: e instanceof Error ? e.message : String(e) };
+    }
+
+    return NextResponse.json({
+      ok: errors.length === 0 && !('error' in reminders) && reminders.failed === 0,
+      checked: orgs.length,
+      errors,
+      reminders,
+    });
   } catch (error) {
     console.error('Error in GET /api/cron/billing-renewals:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

@@ -1,10 +1,9 @@
 // =============================================================================
 // YEARLY RENEWAL REMINDER — sent before a yearly plan renews
 // =============================================================================
-// Sent by app/api/stripe/webhook on Stripe's `invoice.upcoming` event, which
-// Stripe fires a set number of days before each renewal (Stripe → Settings →
-// Billing → Subscriptions and emails → "Upcoming renewal events"). Monthly
-// plans get no reminder. Best-effort: failures are logged, never thrown.
+// Sent 14 days before each yearly renewal by the daily billing-renewals cron
+// (lib/billing/renewal-reminder). Monthly plans get no reminder. Best-effort:
+// failures are logged, never thrown.
 //
 // The amount quoted is what the renewal will charge if nothing changes: the
 // plan at the price they're on, plus the vehicles they run today at this

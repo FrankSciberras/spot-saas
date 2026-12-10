@@ -1138,6 +1138,8 @@ export interface Organization {
   cancel_at_period_end: boolean;
   /** What the subscription charges per interval (base + extra vehicles), in cents. */
   billing_amount_cents: number | null;
+  /** Period end the last yearly renewal reminder was emailed for. */
+  renewal_reminder_sent_for: string | null;
   // Fleet-wide default settlement scheme (percentages, 0–100).
   settlement_driver_share_pct: number;
   settlement_tips_driver_pct: number;

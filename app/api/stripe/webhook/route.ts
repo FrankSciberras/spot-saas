@@ -4,17 +4,13 @@ import { getStripe, isStripeEnabled, appBaseUrl } from '@/lib/billing/stripe';
 import { createAdminClient } from '@/lib/supabase/server';
 import { sendEmail, renderBrandedEmail, isEmailConfigured } from '@/lib/email';
 import {
-  countFleetVehicles,
-  extraVehicleCount,
   isExtraVehicleItem,
   subscriptionInterval,
   subscriptionPeriodEnd,
   syncExtraVehicleBillingSafe,
 } from '@/lib/billing/vehicle-billing';
-import { isCancelling, recordSubscriptionBilling } from '@/lib/billing/subscription-mirror';
-import { getPlans } from '@/lib/billing/plans-data';
-import { annualPerVehiclePrice, getPlanDef } from '@/lib/billing/plans';
-import { formatEuro, formatLongDate, sendRenewalReminderEmail } from '@/lib/email/renewal';
+import { recordSubscriptionBilling } from '@/lib/billing/subscription-mirror';
+import { formatEuro, formatLongDate } from '@/lib/email/renewal';
 
 // Stripe needs the Node runtime (crypto) and the raw, unbuffered request body.
 export const runtime = 'nodejs';
@@ -34,10 +30,9 @@ export const dynamic = 'force-dynamic';
  *                                    interval / pending cancellation / amount
  *                                    (renewals arrive here too)
  *   customer.subscription.deleted  → mark the fleet cancelled (locks dashboard)
- *   invoice.upcoming               → remind yearly fleets before they renew
- *                                    (the event must be enabled on the
- *                                    endpoint in Stripe; lead time is set in
- *                                    Stripe's billing settings)
+ *
+ * Yearly renewal reminders are sent by the daily billing-renewals cron, not
+ * from a Stripe event (lib/billing/renewal-reminder).
  */
 export async function POST(request: Request) {
   if (!isStripeEnabled()) {
@@ -78,10 +73,6 @@ export async function POST(request: Request) {
       }
       case 'customer.subscription.deleted': {
         await handleSubscriptionChange(event.data.object as Stripe.Subscription, true);
-        break;
-      }
-      case 'invoice.upcoming': {
-        await handleUpcomingInvoice(stripe, event.data.object as Stripe.Invoice);
         break;
       }
       default:
@@ -284,79 +275,6 @@ async function sendPaymentConfirmationEmail(
     await sendEmail({ to: email, subject: `Your ${planName} plan is active`, html });
   } catch (err) {
     console.error('stripe webhook: payment confirmation email failed:', err);
-  }
-}
-
-/**
- * Stripe is about to bill a renewal. Yearly fleets that will actually renew
- * get a reminder with what they'll be charged; everything else is ignored.
- * Throws only before anything is sent (so a retry can't double-send).
- */
-async function handleUpcomingInvoice(stripe: Stripe, invoice: Stripe.Invoice) {
-  const ref = invoice.parent?.subscription_details?.subscription;
-  const subId = typeof ref === 'string' ? ref : ref?.id;
-  if (!subId) return;
-
-  const sub = await stripe.subscriptions.retrieve(subId);
-  if (subscriptionInterval(sub) !== 'year') return;
-  if (isCancelling(sub) || !['active', 'trialing', 'past_due'].includes(sub.status)) return;
-
-  await sendRenewalReminder(stripe, sub);
-}
-
-/** Work out the renewal amount and email the billing contact. Never throws. */
-async function sendRenewalReminder(stripe: Stripe, sub: Stripe.Subscription) {
-  try {
-    if (!isEmailConfigured()) return;
-
-    const admin = createAdminClient();
-    const orgId = sub.metadata?.organization_id;
-    const orgQuery = admin.from('organizations').select('id, name, plan');
-    const { data: org } = orgId
-      ? await orgQuery.eq('id', orgId).maybeSingle()
-      : await orgQuery.eq('stripe_subscription_id', sub.id).maybeSingle();
-    if (!org) {
-      console.warn('stripe webhook: renewal reminder — no fleet for subscription', sub.id);
-      return;
-    }
-
-    const plan = getPlanDef(await getPlans(), org.plan as string);
-    const periodEnd = subscriptionPeriodEnd(sub);
-    const base = sub.items.data.find((it) => !isExtraVehicleItem(it));
-    if (!plan || !periodEnd || base?.price.unit_amount == null) {
-      console.warn('stripe webhook: renewal reminder — missing plan, renewal date or price for', sub.id);
-      return;
-    }
-
-    const custId = typeof sub.customer === 'string' ? sub.customer : sub.customer.id;
-    const cust = await stripe.customers.retrieve(custId);
-    const email = 'deleted' in cust && cust.deleted ? null : cust.email;
-    if (!email) {
-      console.warn('stripe webhook: renewal reminder — no email on customer', custId);
-      return;
-    }
-
-    // The plan renews at the price they're on; extra vehicles are set to the
-    // count they run on the renewal date, at this year's rate.
-    const vehicles = await countFleetVehicles(org.id as string);
-    const extraVehicles = extraVehicleCount(plan, vehicles);
-    const perExtraVehicle = annualPerVehiclePrice(plan);
-    const baseCents = base.price.unit_amount;
-    const totalCents = baseCents + extraVehicles * Math.round((perExtraVehicle ?? 0) * 100);
-
-    await sendRenewalReminderEmail({
-      to: email,
-      fleetName: (org.name as string | null) ?? null,
-      planName: plan.name,
-      renewsOn: new Date(periodEnd * 1000),
-      vehicles,
-      basePrice: baseCents / 100,
-      extraVehicles,
-      perExtraVehicle,
-      total: totalCents / 100,
-    });
-  } catch (err) {
-    console.error('stripe webhook: renewal reminder failed:', err);
   }
 }
 

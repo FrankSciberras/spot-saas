@@ -38,6 +38,6 @@ FROM (
   UNION ALL SELECT 26, '20260715_trip_history',           to_regclass('public.driver_trip_segments') IS NOT NULL
   UNION ALL SELECT 27, '20260716_driver_behaviour',       to_regclass('public.driver_behavior_events') IS NOT NULL
   UNION ALL SELECT 28, '20261026_safety_event_detail',    EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='driver_behavior_events' AND column_name='trail')
-  UNION ALL SELECT 29, '20261210_annual_billing',         EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='organizations' AND column_name='billing_interval')
+  UNION ALL SELECT 29, '20261210_annual_billing',         EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='organizations' AND column_name='renewal_reminder_sent_for')
 ) t
 ORDER BY ord;
