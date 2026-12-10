@@ -1,10 +1,12 @@
 import Link from 'next/link';
 import { requireRole } from '@/lib/auth/session';
 import { createClient } from '@/lib/supabase/server';
+import { getFleetSettings } from '@/lib/settings/server';
 import { signStorageUrls } from '@/lib/storage/signed';
 import FleetShell from '@/components/fleet/FleetShell';
 import FleetPageHeader, { fleetPrimaryBtn } from '@/components/fleet/FleetPageHeader';
 import styles from './shifts.module.css';
+import { canAsDriver, requireDriverPermission } from '@/lib/permissions';
 
 // SVG Icons
 const PlayIcon = () => (
@@ -47,6 +49,9 @@ const ImageIcon = () => (
  */
 export default async function DriverShiftsPage() {
   const user = await requireRole(['driver']);
+  await requireDriverPermission(user, 'shifts', 'view');
+  const canStartShift = await canAsDriver(user, 'shifts', 'create');
+  const fleetSettings = await getFleetSettings(user.organization_id);
   const supabase = await createClient();
 
   const timeZone = process.env.NEXT_PUBLIC_TIME_ZONE || 'Europe/Malta';
@@ -122,10 +127,12 @@ export default async function DriverShiftsPage() {
           title="Shifts"
           count={shifts?.length ?? 0}
           action={
-            <Link href="/driver/go-online" className="fleetHover" style={fleetPrimaryBtn}>
-              <PlayIcon />
-              Start shift
-            </Link>
+            canStartShift ? (
+              <Link href="/driver/go-online" className="fleetHover" style={fleetPrimaryBtn}>
+                <PlayIcon />
+                Start shift
+              </Link>
+            ) : undefined
           }
         />
 
@@ -168,12 +175,16 @@ export default async function DriverShiftsPage() {
                 )}
 
                 <div className={styles.shiftChecks}>
+                  {(fleetSettings['shifts.check_dashcam'] || shift.dashcam_checked) && (
                   <span className={`${styles.checkBadge} ${shift.dashcam_checked ? styles.success : styles.inactive}`}>
                     {shift.dashcam_checked ? '✓' : '✗'} Dashcam
                   </span>
+                  )}
+                  {(fleetSettings['shifts.check_interior'] || shift.car_internal_checked) && (
                   <span className={`${styles.checkBadge} ${shift.car_internal_checked ? styles.success : styles.inactive}`}>
                     {shift.car_internal_checked ? '✓' : '✗'} Interior
                   </span>
+                  )}
                 </div>
 
                 <div className={styles.shiftImages}>

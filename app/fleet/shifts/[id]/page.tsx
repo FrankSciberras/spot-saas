@@ -3,12 +3,14 @@ import { notFound } from 'next/navigation';
 import { requireRole } from '@/lib/auth/session';
 import { requireModule } from '@/lib/modules/guard';
 import { createClient } from '@/lib/supabase/server';
+import { getFleetSettings } from '@/lib/settings/server';
 import FleetShell from '@/components/fleet/FleetShell';
 import FleetBackLink from '@/components/fleet/FleetBackLink';
 import ClickableImage from '@/components/shared/ClickableImage';
 import { signStorageUrl } from '@/lib/storage/signed';
 import styles from '@/components/admin/AdminForms.module.css';
 import shiftStyles from '../shifts.module.css';
+import { can, requirePermission } from '@/lib/permissions';
 
 interface ShiftWithRelations {
   id: string;
@@ -40,7 +42,11 @@ interface PageProps {
 export default async function ShiftDetailPage({ params }: PageProps) {
   const { id } = await params;
   const user = await requireRole(['admin', 'staff']);
+  // Checks the fleet doesn't ask for (Settings → Shifts) aren't shown as "not checked".
+  const fleetSettings = await getFleetSettings(user.organization_id);
   await requireModule(user.organization_id, 'rostering');
+  await requirePermission(user, 'shifts', 'view');
+  const canEdit = await can(user, 'shifts', 'edit');
   const supabase = await createClient();
 
   const timeZone = process.env.NEXT_PUBLIC_TIME_ZONE || 'Europe/Malta';
@@ -110,11 +116,13 @@ export default async function ShiftDetailPage({ params }: PageProps) {
 
   return (
     <FleetShell user={user} title="Shift Details">
-      <FleetBackLink href="/fleet/shifts" label="Back to shifts" />
       <div className={styles.pageHeader}>
         <div className={styles.pageTitle}>
           <div className={styles.pageTitleMain}>
-            <h2>Shift Details</h2>
+            <div className="fleetTitleRow">
+              <FleetBackLink href="/fleet/shifts" label="Back to shifts" />
+              <h2>Shift Details</h2>
+            </div>
             <span className={styles.subtitle}>
               <span className={`badge ${isActiveShift ? 'badge-success' : 'badge-secondary'}`}>
                 {isActiveShift ? 'Active' : 'Completed'}
@@ -125,11 +133,13 @@ export default async function ShiftDetailPage({ params }: PageProps) {
             </span>
           </div>
         </div>
-        <div className={styles.pageActions}>
-          <Link href={`/fleet/shifts/${shiftData.id}/edit`} className="btn btn-primary">
-            Edit Shift
-          </Link>
-        </div>
+        {canEdit && (
+          <div className={styles.pageActions}>
+            <Link href={`/fleet/shifts/${shiftData.id}/edit`} className="btn btn-primary">
+              Edit Shift
+            </Link>
+          </div>
+        )}
       </div>
 
       {/* Quick Stats */}
@@ -233,6 +243,7 @@ export default async function ShiftDetailPage({ params }: PageProps) {
       <div className={styles.detailCard}>
         <h3>Pre-Shift Checks</h3>
         <div className={styles.detailGrid}>
+          {(fleetSettings['shifts.check_dashcam'] || shiftData.dashcam_checked) && (
           <div className={styles.detailItem}>
             <span className={styles.detailLabel}>Dashcam Check</span>
             <span className={styles.detailValue}>
@@ -241,6 +252,8 @@ export default async function ShiftDetailPage({ params }: PageProps) {
               </span>
             </span>
           </div>
+          )}
+          {(fleetSettings['shifts.check_interior'] || shiftData.car_internal_checked) && (
           <div className={styles.detailItem}>
             <span className={styles.detailLabel}>Car Internal Check</span>
             <span className={styles.detailValue}>
@@ -249,6 +262,10 @@ export default async function ShiftDetailPage({ params }: PageProps) {
               </span>
             </span>
           </div>
+          )}
+          {!fleetSettings['shifts.check_dashcam'] && !fleetSettings['shifts.check_interior'] && !shiftData.dashcam_checked && !shiftData.car_internal_checked && (
+            <span className={styles.detailValue}>Your fleet doesn’t ask for pre-shift checks.</span>
+          )}
         </div>
       </div>
 

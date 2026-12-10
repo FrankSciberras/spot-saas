@@ -1,9 +1,9 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { loadMemberships } from '@/lib/auth/org-context';
-import { getPlans } from '@/lib/billing/plans-data';
 import { getTrialCopy } from '@/lib/billing/trial-offer-data';
-import OnboardingWizard from './OnboardingWizard';
+import { hasArchivedDriverRecord } from '@/lib/members/archiveDriver';
+import OnboardingForm from './OnboardingForm';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +24,8 @@ export default async function OnboardingPage() {
   if (memberships.length > 0) {
     redirect('/');
   }
+  // A driver their fleet archived has no fleet to set up here.
+  if (await hasArchivedDriverRecord(user.id)) redirect('/account-archived');
 
-  const [plans, trial] = await Promise.all([getPlans(), getTrialCopy()]);
-  return <OnboardingWizard plans={plans} trial={trial} />;
+  return <OnboardingForm trial={await getTrialCopy()} />;
 }

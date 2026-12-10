@@ -11,15 +11,31 @@
 //
 // All helpers take the caller's RLS client: notification_reads policies only
 // let a user see/insert their own rows.
+//
+// DELETING from your own list works the same way. A driver-addressed row is
+// that driver's alone, so it's deleted. A broadcast is shared, so deleting it
+// only hides it FOR YOU: your notification_reads row gets read_at = 'infinity'
+// ("read for ever — don't show"). Before this, one driver deleting "Roster
+// published" deleted it for every driver in the fleet (and an admin deleting
+// an alert deleted it for every admin and staff member).
 // =============================================================================
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { SessionUser } from '@/lib/types/database';
+import { createAdminClient } from '@/lib/supabase/server';
 
 export interface NotificationRowLike {
   id: string;
   driver_id: string | null;
   read_at: string | null;
+}
+
+/** read_at value that means "this person deleted this broadcast from their list". */
+export const DISMISSED_AT = 'infinity';
+
+/** Has this viewer deleted this (broadcast) notification from their list? */
+export function isDismissed(row: { read_at: string | null }): boolean {
+  return row.read_at === DISMISSED_AT;
 }
 
 /** Most rows a "mark all read" / unread count will ever look at. */
@@ -156,4 +172,59 @@ export async function countUnread(
   const { data } = await q;
   const rows = await attachReadState(supabase, session.id, (data ?? []) as NotificationRowLike[]);
   return rows.filter((r) => !r.read_at).length;
+}
+
+/**
+ * Hide broadcasts from ONE person's list. notification_reads has no UPDATE
+ * policy (a row read earlier can't be flipped with the caller's client), so this
+ * writes with the service role — only ever for `userId`, and callers pass only
+ * broadcasts that person can see (removeForViewer checks).
+ */
+async function dismissBroadcasts(userId: string, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const { error } = await createAdminClient()
+    .from('notification_reads')
+    .upsert(
+      ids.map((id) => ({ notification_id: id, user_id: userId, read_at: DISMISSED_AT })),
+      { onConflict: 'notification_id,user_id' }
+    );
+  if (error) throw error;
+}
+
+/**
+ * Delete notifications from THIS viewer's list: their own driver-addressed rows
+ * are deleted; broadcasts are hidden for them only and stay for everyone else.
+ * Ids they can't see are ignored. Returns how many were removed from the list.
+ */
+export async function removeForViewer(
+  supabase: SupabaseClient,
+  session: SessionUser,
+  driverId: string | null,
+  ids: string[]
+): Promise<number> {
+  if (ids.length === 0) return 0;
+  let q = supabase
+    .from('notifications')
+    .select('id, driver_id')
+    .eq('organization_id', session.organization_id)
+    .in('id', ids.slice(0, READ_SCAN_LIMIT));
+  q = scopeToViewer(q, driverId);
+  const { data, error } = await q;
+  if (error) throw error;
+  const rows = (data ?? []) as { id: string; driver_id: string | null }[];
+
+  const own = rows.filter((r) => r.driver_id && r.driver_id === driverId).map((r) => r.id);
+  const broadcasts = rows.filter((r) => !r.driver_id).map((r) => r.id);
+
+  if (own.length) {
+    const { error: delError } = await supabase
+      .from('notifications')
+      .delete()
+      .in('id', own)
+      .eq('driver_id', driverId as string)
+      .eq('organization_id', session.organization_id);
+    if (delError) throw delError;
+  }
+  await dismissBroadcasts(session.id, broadcasts);
+  return own.length + broadcasts.length;
 }

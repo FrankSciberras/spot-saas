@@ -1,11 +1,14 @@
 import { requireRole } from '@/lib/auth/session';
 import { createClient } from '@/lib/supabase/server';
 import FleetShell from '@/components/fleet/FleetShell';
+import FleetPageHeader from '@/components/fleet/FleetPageHeader';
 import RosterView from '@/components/driver/RosterView';
 import styles from './roster.module.css';
+import { requireDriverPermission } from '@/lib/permissions';
 
 export default async function DriverRosterPage() {
   const user = await requireRole(['driver', 'admin', 'staff']);
+  await requireDriverPermission(user, 'rosters', 'view');
   const supabase = await createClient();
 
   // Get driver record — for the ACTIVE fleet (a driver in two fleets has two rows).
@@ -118,6 +121,7 @@ export default async function DriverRosterPage() {
 
   return (
     <FleetShell user={user} variant="driver" title="Roster">
+      <FleetPageHeader breadcrumb="Work / Roster" title="My roster" />
       <RosterView 
         myRosters={rosters} 
         driverId={driver.id} 

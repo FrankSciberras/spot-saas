@@ -47,6 +47,8 @@ export default function FleetIcon({ name, size = 18, stroke = 1.6, className = '
       return <svg {...props}><path d="M3 20h18" /><path d="M6 16V10M11 16V6M16 16v-4M20 16V8" /></svg>;
     case 'settle':
       return <svg {...props}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18M7 15h4" /></svg>;
+    case 'gear':
+      return <svg {...props}><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>;
     case 'adjust':
       return <svg {...props}><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h14M18 18h2" /><circle cx="16" cy="6" r="2" /><circle cx="8" cy="12" r="2" /><circle cx="16" cy="18" r="2" /></svg>;
     case 'bell':
@@ -91,6 +93,10 @@ export default function FleetIcon({ name, size = 18, stroke = 1.6, className = '
       return <svg {...props}><path d="M3 5h18l-7 9v6l-4-2v-4z" /></svg>;
     case 'logout':
       return <svg {...props}><path d="M14 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5" /><path d="M10 17l-5-5 5-5M5 12h11" /></svg>;
+    case 'bolt':
+      // The Bolt logomark (ring + dot), sized to sit in the same 24px box as
+      // the stroke icons. Its weight is fixed — it is a logo, not a line icon.
+      return <svg {...props} strokeWidth={5.2}><circle cx="12" cy="8.6" r="5" /><circle cx="12" cy="20.4" r="2.5" fill="currentColor" stroke="none" /></svg>;
     case 'live':
       return <svg {...props}><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="6" opacity="0.4" /><circle cx="12" cy="12" r="9" opacity="0.15" /></svg>;
     case 'play':
@@ -133,6 +139,22 @@ export default function FleetIcon({ name, size = 18, stroke = 1.6, className = '
       return <svg {...props}><circle cx="12" cy="12" r="9" /><path d="M12 11v5.5M12 7.8v.4" /></svg>;
     case 'minus':
       return <svg {...props}><path d="M5 12h14" /></svg>;
+    case 'sparkle':
+      return <svg {...props}><path d="M12 3.5l1.9 5.1a2 2 0 0 0 1.2 1.2l5.1 1.9-5.1 1.9a2 2 0 0 0-1.2 1.2L12 20l-1.9-5.2a2 2 0 0 0-1.2-1.2L3.8 11.7l5.1-1.9a2 2 0 0 0 1.2-1.2z" /><path d="M19 3v3M17.5 4.5h3" /></svg>;
+    case 'chat':
+      return <svg {...props}><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.1A8 8 0 1 1 20 12z" /><path d="M8.5 10.5h7M8.5 13.5h4.5" /></svg>;
+    case 'send':
+      return <svg {...props}><path d="M21 3L10 14" /><path d="M21 3l-6.5 18-4.5-7-7-4.5z" /></svg>;
+    case 'paperclip':
+      return <svg {...props}><path d="M20.5 11.5l-8.3 8.3a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9" /></svg>;
+    case 'image':
+      return <svg {...props}><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="9.5" r="1.8" /><path d="M21 16l-5-5-9 9" /></svg>;
+    case 'bell-off':
+      return <svg {...props}><path d="M8.7 4.1A6 6 0 0 1 18 9c0 2.4.5 4 1 5M6.2 6.6A6 6 0 0 0 6 9c0 5-2 6-2 6h11" /><path d="M10 19a2 2 0 0 0 4 0" /><path d="M3 3l18 18" /></svg>;
+    case 'mail':
+      return <svg {...props}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3.5 6.5l8.5 6.5 8.5-6.5" /></svg>;
+    case 'megaphone':
+      return <svg {...props}><path d="M3 10v4a1 1 0 0 0 1 1h3l6 4V5L7 9H4a1 1 0 0 0-1 1z" /><path d="M17 8.5a5 5 0 0 1 0 7" /></svg>;
     case 'logo':
       return (
         <svg viewBox="0 0 64 24" fill="none" width={size * 2.5} height={size} className={className} style={style}>

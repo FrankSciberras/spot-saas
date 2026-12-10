@@ -36,10 +36,24 @@ const isPublicApiRoute = (pathname: string) =>
  */
 const isAnalyticsBeacon = (pathname: string) => pathname === COLLECT_PATH;
 
+/**
+ * Website pop-ups: every public page asks for the live list once, and sends a
+ * beacon when one is shown, pressed or closed. Neither needs a fresh session
+ * (the admin-only preview reads the cookie it already has).
+ */
+const isPopupRoute = (pathname: string) => pathname === '/api/site-popups' || pathname === '/api/site-popups/hit';
+
+/**
+ * The app's boot splash pings this to check the server is up before it lifts.
+ * It returns a constant and reads no cookies, so refreshing a Supabase session
+ * first only made the splash wait on an extra auth round-trip.
+ */
+const isHealthCheck = (pathname: string) => pathname === '/api/health';
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  if (isPublicApiRoute(pathname) || isAnalyticsBeacon(pathname)) {
+  if (isPublicApiRoute(pathname) || isAnalyticsBeacon(pathname) || isPopupRoute(pathname) || isHealthCheck(pathname)) {
     return NextResponse.next();
   }
 

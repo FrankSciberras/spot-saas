@@ -5,9 +5,11 @@ import { requireRole } from '@/lib/auth/session';
 import { requireModule } from '@/lib/modules/guard';
 import { createClient } from '@/lib/supabase/server';
 import FleetShell from '@/components/fleet/FleetShell';
+import FleetBackLink from '@/components/fleet/FleetBackLink';
 import FleetPageSkeleton from '@/components/fleet/FleetPageSkeleton';
 import SafetyEventsWorkspace, { type DetailEvent } from '@/components/fleet/safety/SafetyEventsWorkspace';
-import { countBehaviorKinds, safetyScore, scoreColor, scoreLabel, type SafetyEventKind } from '@/lib/tracking/safety';
+import { countBehaviorKinds, safetyScore, scoreBandsFrom, scoreColor, scoreLabel, type SafetyEventKind } from '@/lib/tracking/safety';
+import { getFleetSettings } from '@/lib/settings/server';
 
 interface PageProps {
   params: Promise<{ driverId: string }>;
@@ -50,6 +52,8 @@ async function DriverSafetyContent({
   initialEventId: string | null;
 }) {
   const supabase = await createClient();
+  // Good / Fair thresholds (Settings → Live Map → Safety scores).
+  const bands = scoreBandsFrom(await getFleetSettings(orgId));
   const since = new Date(Date.now() - days * 86400_000).toISOString();
 
   const { data: driver } = await supabase
@@ -182,19 +186,16 @@ async function DriverSafetyContent({
 
   return (
     <div style={st.wrap}>
-      <Link href="/fleet/safety" className="fleetHover" style={st.back}>
-        ← All drivers
-      </Link>
-
       <div style={st.head}>
-        <div style={{ ...st.scoreBadge, borderColor: scoreColor(score) }}>
-          <span style={{ fontSize: 19, fontWeight: 700, color: scoreColor(score) }}>{score}</span>
+        <FleetBackLink href="/fleet/safety" label="Back to all drivers" />
+        <div style={{ ...st.scoreBadge, borderColor: scoreColor(score, bands) }}>
+          <span style={{ fontSize: 19, fontWeight: 700, color: scoreColor(score, bands) }}>{score}</span>
           <span style={{ fontSize: 9.5, color: 'var(--text-4)', letterSpacing: '0.04em' }}>SCORE</span>
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={st.name}>
             {driver.full_name || 'Unknown driver'}
-            <span style={{ fontSize: 11, fontWeight: 600, color: scoreColor(score) }}>{scoreLabel(score)}</span>
+            <span style={{ fontSize: 11, fontWeight: 600, color: scoreColor(score, bands) }}>{scoreLabel(score, bands)}</span>
           </div>
           <div style={st.sub}>
             {distanceKm >= 1 ? `${distanceKm.toFixed(0)} km driven` : 'under 1 km driven'}
@@ -223,7 +224,6 @@ async function DriverSafetyContent({
 
 const st: Record<string, CSSProperties> = {
   wrap: { display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 960 },
-  back: { fontSize: 12.5, color: 'var(--text-3)', textDecoration: 'none', alignSelf: 'flex-start' },
   head: {
     display: 'flex',
     alignItems: 'center',

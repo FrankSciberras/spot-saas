@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { isAppRoute } from '@/lib/routes';
+import { HANDOFF_ATTR, HANDOFF_FLAG_KEY } from '@/lib/onboarding';
 import styles from './SplashScreen.module.css';
 
 interface SplashScreenProps {
@@ -44,6 +45,8 @@ export default function SplashScreen({ children }: SplashScreenProps) {
   // load, which counts as arriving from outside. This is what makes the splash
   // play on rovora.eu -> /dashboard but stay out of the way on /fleet -> /fleet/vehicles.
   const cameFromApp = useRef<boolean | null>(null);
+  // Entered from the sign-up hand-off: the app is showing (splash hidden by CSS) — see below.
+  const handedOff = useRef(false);
 
   // Check if service worker is ready
   const waitForServiceWorker = useCallback(async (): Promise<boolean> => {
@@ -163,16 +166,39 @@ export default function SplashScreen({ children }: SplashScreenProps) {
       cameFromApp.current = false;
       setIsReady(false);
       setFadeOut(false);
+      handedOff.current = false;
+      document.documentElement.removeAttribute(HANDOFF_ATTR);
       return;
     }
 
     if (cameFromApp.current) {
-      // App -> app navigation: stay out of the way.
-      setIsReady(true);
+      // App -> app navigation: stay out of the way. (After a hand-off the app
+      // is already showing; switching to isReady would only re-mount it.)
+      if (!handedOff.current) setIsReady(true);
       return;
     }
 
     cameFromApp.current = true;
+
+    // Straight from the sign-up hand-off (/thank-you/welcome), which was the
+    // loading screen already. The inline script in app/layout.tsx has hidden
+    // the splash with CSS since first paint (html[data-handoff], see the
+    // stylesheet), so the app is on screen. Leave it that way rather than
+    // switching to isReady: that would re-mount the whole page a moment
+    // after it appeared.
+    let handoff = false;
+    try {
+      handoff = sessionStorage.getItem(HANDOFF_FLAG_KEY) === '1';
+      sessionStorage.removeItem(HANDOFF_FLAG_KEY);
+    } catch {
+      /* storage blocked: the splash plays as usual */
+    }
+    if (handoff && document.documentElement.hasAttribute(HANDOFF_ATTR)) {
+      handedOff.current = true;
+      return;
+    }
+    document.documentElement.removeAttribute(HANDOFF_ATTR);
+
     initialize();
   }, [initialize, publicRoute]);
 
@@ -221,7 +247,7 @@ export default function SplashScreen({ children }: SplashScreenProps) {
         </div>
       </div>
       {/* Render children behind splash for faster perceived loading */}
-      <div style={{ visibility: 'hidden', position: 'absolute' }}>
+      <div className={styles.behind} style={{ visibility: 'hidden', position: 'absolute' }}>
         {children}
       </div>
     </>

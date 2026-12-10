@@ -5,21 +5,44 @@ import FleetShell from '@/components/fleet/FleetShell';
 import FleetPageSkeleton from '@/components/fleet/FleetPageSkeleton';
 import FleetIcon from '@/components/fleet/FleetIcon';
 import { SessionUser, RolePermission } from '@/lib/types/database';
+import { cellRule, rowHasSwitches, type PermissionAction, type PermissionRole } from '@/lib/permissions-config';
 import styles from './permissions.module.css';
 
 /** `icon` is a FleetIcon name — the same one the sidebar uses for that page. */
 const RESOURCE_INFO: Record<string, { label: string; icon: string; description: string }> = {
-  dashboard: { label: 'Dashboard', icon: 'dashboard', description: 'View dashboard and statistics' },
-  drivers: { label: 'Drivers', icon: 'driver', description: 'Manage driver profiles and documents' },
-  vehicles: { label: 'Vehicles', icon: 'vehicle', description: 'Manage vehicle fleet' },
-  shifts: { label: 'Shifts', icon: 'shift', description: 'View and manage work shifts' },
-  rosters: { label: 'Rosters', icon: 'roster', description: 'Manage weekly rosters' },
-  services: { label: 'Services', icon: 'wrench', description: 'Vehicle service records' },
-  damages: { label: 'Damages', icon: 'damage', description: 'Vehicle damage tracking and reports' },
-  notifications: { label: 'Notifications', icon: 'bell', description: 'Send and manage notifications' },
+  dashboard: { label: 'Dashboard', icon: 'dashboard', description: 'The home page with live stats' },
+  drivers: { label: 'Drivers', icon: 'driver', description: 'Add drivers · Edit details and car assignments · Delete = archive or remove' },
+  vehicles: { label: 'Vehicles', icon: 'vehicle', description: 'Add vehicles · Edit details and assigned drivers · Delete vehicles' },
+  shifts: { label: 'Shifts', icon: 'shift', description: 'Shift history · Edit = correct a shift (times, mileage, notes)' },
+  rosters: { label: 'Rosters', icon: 'roster', description: 'Weekly rosters · Edit includes publishing to drivers' },
+  services: { label: 'Services', icon: 'wrench', description: 'Service and repair records' },
+  damages: { label: 'Damages', icon: 'damage', description: 'Damage reports on each vehicle' },
+  notifications: { label: 'Notify', icon: 'bell', description: 'Send notifications to drivers and set up automated rules' },
   reports: { label: 'Reports', icon: 'chart', description: 'View and export reports' },
-  settings: { label: 'Settings', icon: 'adjust', description: 'System settings and configuration' },
+  settings: { label: 'Settings', icon: 'adjust', description: 'Fleet-wide settings (everyone keeps their own Preferences)' },
 };
+
+/** What a row means for drivers (the driver app — always their own records). */
+const DRIVER_DESCRIPTIONS: Record<string, string> = {
+  dashboard: 'Their home screen in the driver app',
+  drivers: 'Their own profile · Edit = phone, address and their own documents',
+  vehicles: 'The fleet’s cars in the driver app',
+  shifts: 'Their shift history · Create = start a shift',
+  rosters: 'Published rosters',
+  damages: 'Damage counts on the cars',
+  notifications: 'Their own notifications',
+};
+
+const ACTION_OF: Record<PermField, PermissionAction> = {
+  can_view: 'view',
+  can_create: 'create',
+  can_edit: 'edit',
+  can_delete: 'delete',
+};
+
+/** A cell that isn't a switch — fixed for this role, with the reason. */
+const lockOf = (role: string, resource: string, field: PermField) =>
+  cellRule(role as PermissionRole, resource as RolePermission['resource'], ACTION_OF[field]);
 
 // Reminders share the sidebar's bell with Notifications, so they take the tick
 // instead — two identical icons in one list would be unreadable.
@@ -93,7 +116,7 @@ export default function PermissionsPage() {
   const togglePermission = (permId: string, field: keyof RolePermission) => {
     setPermissions(prev => 
       prev.map(p => {
-        if (p.id === permId) {
+        if (p.id === permId && !lockOf(p.role, p.resource, field as PermField).why) {
           return { ...p, [field]: !p[field] };
         }
         return p;
@@ -118,15 +141,17 @@ export default function PermissionsPage() {
   };
 
   const setAllPermissions = (role: string, value: boolean) => {
+    // Locked cells keep their fixed value.
+    const pick = (p: RolePermission, f: PermField) => (lockOf(p.role, p.resource, f).why ? p[f] : value);
     setPermissions(prev =>
       prev.map(p => {
         if (p.role === role) {
           return {
             ...p,
-            can_view: value,
-            can_create: value,
-            can_edit: value,
-            can_delete: value,
+            can_view: pick(p, 'can_view'),
+            can_create: pick(p, 'can_create'),
+            can_edit: pick(p, 'can_edit'),
+            can_delete: pick(p, 'can_delete'),
           };
         }
         return p;
@@ -160,7 +185,10 @@ export default function PermissionsPage() {
     }
   };
 
-  const rolePermissions = permissions.filter(p => p.role === activeRole);
+  // Rows with nothing to switch for this role (e.g. Reports, or Services for drivers) aren't shown.
+  const rolePermissions = permissions.filter(
+    p => p.role === activeRole && rowHasSwitches(p.role as PermissionRole, p.resource)
+  );
 
   if (loading || !user) {
     return (
@@ -250,11 +278,15 @@ export default function PermissionsPage() {
             </thead>
             <tbody>
               {rolePermissions.map(perm => {
-                const resourceInfo = RESOURCE_INFO[perm.resource] || {
+                const base = RESOURCE_INFO[perm.resource] || {
                   label: perm.resource,
                   icon: 'doc',
                   description: '',
                 };
+                const resourceInfo =
+                  perm.role === 'driver' && DRIVER_DESCRIPTIONS[perm.resource]
+                    ? { ...base, description: DRIVER_DESCRIPTIONS[perm.resource] }
+                    : base;
 
                 return (
                   <tr key={perm.id}>
@@ -269,18 +301,31 @@ export default function PermissionsPage() {
                         </div>
                       </div>
                     </td>
-                    {ACTION_INFO.map((action) => (
-                      <td key={action.field} className={styles.permCell}>
-                        <label className={styles.toggle} title={`${action.label} — ${resourceInfo.label}`}>
-                          <input
-                            type="checkbox"
-                            checked={perm[action.field]}
-                            onChange={() => togglePermission(perm.id, action.field)}
-                          />
-                          <span className={styles.toggleSlider}></span>
-                        </label>
-                      </td>
-                    ))}
+                    {ACTION_INFO.map((action) => {
+                      const lock = lockOf(perm.role, perm.resource, action.field);
+                      return (
+                        <td key={action.field} className={styles.permCell}>
+                          {lock.why ? (
+                            <span
+                              className={`${styles.locked} ${lock.def ? styles.lockedOn : ''}`}
+                              title={lock.why}
+                              aria-label={`${action.label} — ${resourceInfo.label}: ${lock.def ? 'always' : 'not available'} (${lock.why})`}
+                            >
+                              {lock.def ? 'Always' : '—'}
+                            </span>
+                          ) : (
+                            <label className={styles.toggle} title={`${action.label} — ${resourceInfo.label}`}>
+                              <input
+                                type="checkbox"
+                                checked={perm[action.field]}
+                                onChange={() => togglePermission(perm.id, action.field)}
+                              />
+                              <span className={styles.toggleSlider}></span>
+                            </label>
+                          )}
+                        </td>
+                      );
+                    })}
                   </tr>
                 );
               })}
@@ -304,8 +349,10 @@ export default function PermissionsPage() {
 
         {/* Note */}
         <div className={styles.note}>
-          <strong>Note:</strong> Admin users always have full access to all features. 
-          These permissions only apply to Staff and Driver roles.
+          <strong>Note:</strong> Admins always have full access. These switches apply to Staff (and drivers given
+          staff access) and to Drivers, and take effect straight away. Logins, passwords, invites, staff access, billing
+          and money pages always stay with admins. Staff can always add and remove driver and vehicle documents. A dash
+          (—) means there is nothing to switch on for that role; hover it to see why.
         </div>
       </div>
     </FleetShell>

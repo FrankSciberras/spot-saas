@@ -12,21 +12,10 @@
 // =============================================================================
 
 import { type CSSProperties, useEffect, useMemo, useState } from 'react';
+import { usePreference, useMoney } from '@/components/fleet/FleetSettingsProvider';
 import type { FinanceTransaction, VehicleRecurringCost } from '@/lib/types/database';
 import { categoriesOfKind, type CategoryKind, type FinanceCategory } from '@/lib/config/financeCategories';
-import {
-  RANGE_PRESETS,
-  type RangePreset,
-  type DateRange,
-  resolvePreset,
-  previousRange,
-  inRange,
-  todayISO,
-  formatDayHeading,
-  formatRange,
-  formatDateLong,
-  fmtEUR,
-} from '@/lib/utils/financeRanges';
+import { RANGE_PRESETS, type RangePreset, type DateRange, resolvePreset, previousRange, inRange, todayISO, formatDayHeading, formatRange, formatDateLong } from '@/lib/utils/financeRanges';
 import { nextDueDate } from '@/lib/bookkeeping/recurring';
 import { describeFrequency } from '@/lib/utils/bookkeepingPeriods';
 import FleetIcon from '@/components/fleet/FleetIcon';
@@ -63,7 +52,8 @@ function Stat({ label, value, color, icon, delta }: { label: string; value: stri
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-3)', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 8 }}>
         <FleetIcon name={icon} size={11} /> {label}
       </div>
-      <div className="mono tnum" style={{ fontSize: 22, fontWeight: 500, letterSpacing: '-0.02em', color, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{value}</div>
+      {/* Scales down on a narrow phone so an amount is never cut to "€4,260.…". */}
+      <div className="mono tnum" title={value} style={{ fontSize: 'clamp(15px, 5.1vw, 22px)', fontWeight: 500, letterSpacing: '-0.02em', color, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{value}</div>
       {delta && (
         <div style={{ marginTop: 4, fontSize: 11.5, color: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 4 }}>
           {delta.dir !== 'flat' && <FleetIcon name={delta.dir === 'up' ? 'arrow-up' : 'arrow-down'} size={10} />}
@@ -76,6 +66,8 @@ function Stat({ label, value, color, icon, delta }: { label: string; value: stri
 
 /** Stacked share bar + legend. */
 function ShareBar({ parts, total }: { parts: { key: string; label: string; color: string; value: number }[]; total: number }) {
+  // Amounts in the fleet's currency (Settings → General → Money).
+  const fmtEUR = useMoney();
   const filled = parts.filter((p) => p.value > 0).sort((a, b) => b.value - a.value);
   if (total <= 0 || filled.length === 0) return <div style={{ fontSize: 12, color: 'var(--text-3)' }}>Nothing yet in this range.</div>;
   return (
@@ -117,9 +109,12 @@ function csvCell(v: string | number): string {
 export default function LedgerWorkspace({
   categories, transactions, vehicleCosts, vehicles, drivers, initialAdd = null,
 }: LedgerWorkspaceProps) {
+  // Amounts in the fleet's currency (Settings → General → Money).
+  const fmtEUR = useMoney();
   const today = todayISO();
 
-  const [preset, setPreset] = useState<RangePreset>('month');
+  // Starting period: your preference (Settings → Preferences → Lists).
+  const [preset, setPreset] = useState<RangePreset>(usePreference('lists.ledger_period'));
   const [customStart, setCustomStart] = useState(today.slice(0, 8) + '01');
   const [customEnd, setCustomEnd] = useState(today);
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
@@ -273,7 +268,7 @@ export default function LedgerWorkspace({
           <div style={{ fontSize: 13, color: 'var(--text-3)', marginBottom: 4 }}>Financial / Bookkeeping</div>
           <div style={st.titleRow}>
             <h1 style={{ margin: 0, fontSize: 24, fontWeight: 500, letterSpacing: '-0.02em', color: 'var(--text-1)' }}>Bookkeeping</h1>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }} className="fleetLedgerActions">
               <button style={st.ghostBtn} className="fleetHover" onClick={() => setShowVehicleCosts(true)}>
                 <FleetIcon name="vehicle" size={14} /> Recurring costs
               </button>
@@ -341,7 +336,7 @@ export default function LedgerWorkspace({
         {/* MAIN: the ledger */}
         <div style={st.card}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 14px', flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', gap: 2, background: 'var(--bg-2)', border: '1px solid var(--line-2)', borderRadius: 7, padding: 2 }}>
+            <div className="fleetSegTabs" style={{ display: 'flex', gap: 2, background: 'var(--bg-2)', border: '1px solid var(--line-2)', borderRadius: 7, padding: 2 }}>
               {([['all', 'All'], ['income', 'Income'], ['expense', 'Expenses']] as [KindFilter, string][]).map(([v, label]) => {
                 const on = kindFilter === v;
                 return (
@@ -351,7 +346,7 @@ export default function LedgerWorkspace({
                 );
               })}
             </div>
-            <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} style={{ ...st.textInput, width: 'auto', padding: '6px 8px', fontSize: 12.5 }}>
+            <select className="fleetFilterSelect" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} style={{ ...st.textInput, width: 'auto', maxWidth: '100%', padding: '6px 8px', fontSize: 12.5 }}>
               <option value="">All categories</option>
               {(kindFilter !== 'expense') && incomeCategories.length > 0 && (
                 <optgroup label="Income">
@@ -364,7 +359,7 @@ export default function LedgerWorkspace({
                 </optgroup>
               )}
             </select>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '1 1 160px', minWidth: 140, background: 'var(--bg-2)', border: '1px solid var(--line-2)', borderRadius: 7, padding: '6px 9px' }}>
+            <div className="fleetFilterSearch" style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '1 1 160px', minWidth: 140, background: 'var(--bg-2)', border: '1px solid var(--line-2)', borderRadius: 7, padding: '6px 9px' }}>
               <FleetIcon name="search" size={13} />
               <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search description, car, driver…" style={{ flex: 1, minWidth: 0, background: 'transparent', border: 'none', outline: 'none', color: 'var(--text-1)', fontFamily: 'inherit', fontSize: 12.5 }} />
               {search && <button onClick={() => setSearch('')} style={{ background: 'transparent', border: 'none', color: 'var(--text-3)', cursor: 'pointer', padding: 0, display: 'inline-flex' }} aria-label="Clear search"><FleetIcon name="close" size={12} /></button>}
@@ -379,7 +374,7 @@ export default function LedgerWorkspace({
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 500, color: 'var(--text-1)', marginBottom: 6 }}>Your books, one line at a time</div>
                 <div style={{ fontSize: 13, color: 'var(--text-3)', maxWidth: 420, margin: '0 auto 18px', lineHeight: 1.5 }}>
-                  Spent €20 on a car wash today? Add it now and it lands on today&apos;s date. Uber paid out on Monday? Add it as income. Totals for any week, month or pay cycle are worked out from the lines.
+                  Spent {fmtEUR(20, { trim: true })} on a car wash today? Add it now and it lands on today&apos;s date. Uber paid out on Monday? Add it as income. Totals for any week, month or pay cycle are worked out from the lines.
                 </div>
                 <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
                   <button style={st.primaryBtn} className="fleetHover" onClick={() => setModal({ kind: 'expense' })}><FleetIcon name="plus" size={14} stroke={2.2} /> Add an expense</button>
@@ -497,7 +492,7 @@ export default function LedgerWorkspace({
                     <span style={{ width: 8, height: 8, borderRadius: 2, background: c?.color ?? '#94a3b8', flexShrink: 0 }} />
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text-1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cost.label}</span>
-                      <span style={{ display: 'block', fontSize: 11, color: 'var(--text-3)' }}>{v ? `${v.registration_number} · ` : ''}{describeFrequency(Number(cost.amount), cost.frequency)}</span>
+                      <span style={{ display: 'block', fontSize: 11, color: 'var(--text-3)' }}>{v ? `${v.registration_number} · ` : ''}{describeFrequency(Number(cost.amount), cost.frequency, fmtEUR.format)}</span>
                     </span>
                     <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-2)', flexShrink: 0 }}>{formatDayHeading(due, today)}</span>
                   </div>
@@ -513,7 +508,7 @@ export default function LedgerWorkspace({
         className="show-mobile-only fleetHover"
         onClick={() => setModal({ kind: 'expense' })}
         aria-label="Add expense"
-        style={{ position: 'fixed', right: 18, bottom: 22, width: 54, height: 54, borderRadius: 27, background: 'var(--accent)', color: '#fff', border: 'none', boxShadow: '0 6px 20px rgba(0,0,0,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', zIndex: 50 }}
+        style={{ position: 'fixed', right: 16, bottom: 'calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px) + 16px)', width: 54, height: 54, borderRadius: 27, background: 'var(--accent)', color: '#fff', border: 'none', boxShadow: '0 6px 20px rgba(0,0,0,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', zIndex: 20 }}
       >
         <FleetIcon name="plus" size={24} stroke={2.2} />
       </button>

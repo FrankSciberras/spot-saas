@@ -2,7 +2,7 @@
 // FLEET MODULES CATALOG — the "apps" / plugins system
 // =============================================================================
 // Single source of truth for the product features a fleet operator can switch on
-// or off for their workspace. Shown during onboarding ("Choose your tools") and
+// or off for their workspace. All start switched on for a new fleet; managed from Integrations and
 // managed from /fleet/integrations ("Your modules"). Enabled/disabled state is
 // stored per fleet in the org_modules table as OVERRIDES only — so adding a NEW
 // module here needs NO database migration: build its pages, add one entry below,
@@ -90,6 +90,19 @@ export const FLEET_MODULES: FleetModule[] = [
     routePrefixes: ['/fleet/rosters', '/fleet/shifts'],
   },
   {
+    key: 'messaging',
+    name: 'Messages',
+    tagline: 'Chat with your drivers',
+    description:
+      'Direct chats and group chats between managers and drivers — photos, files, read receipts and announcement groups. Drivers join and leave automatically with the fleet, so you can retire the WhatsApp group.',
+    icon: 'chat',
+    category: 'Operations',
+    status: 'available',
+    defaultEnabled: true,
+    navIds: ['messages'],
+    routePrefixes: ['/fleet/messages'],
+  },
+  {
     key: 'tracking',
     name: 'Live Tracking',
     tagline: 'See drivers on a map',
@@ -140,6 +153,55 @@ export const FLEET_MODULES: FleetModule[] = [
     defaultEnabled: true,
     navIds: ['reminders', 'notify'],
     routePrefixes: ['/fleet/reminders', '/fleet/notifications'],
+  },
+  {
+    // Off until a fleet connects its Bolt account — connecting at /fleet/bolt
+    // switches this on (and disconnecting switches it off), which is what puts
+    // "Bolt" in the sidebar. The page itself is NOT module-guarded: it has to
+    // stay reachable so a fleet can connect in the first place.
+    key: 'bolt',
+    name: 'Bolt',
+    tagline: 'Rides & earnings from Bolt',
+    description:
+      'Connect your Bolt fleet account to bring every Bolt driver and car into Rovora in one click, then see rides, fares, tips, acceptance rates and who is online — per driver, updated every hour.',
+    icon: 'bolt',
+    category: 'Integrations',
+    status: 'available',
+    defaultEnabled: false,
+    navIds: ['bolt'],
+    routePrefixes: [],
+  },
+  {
+    // Same pattern as Bolt: off until a fleet connects a GPS platform at
+    // /fleet/gps (which switches it on → "GPS trackers" in the sidebar, and
+    // vehicles on the Live Map). The page itself stays reachable to connect.
+    key: 'gps',
+    name: 'GPS trackers',
+    tagline: 'Vehicles on the Live Map',
+    description:
+      'Connect the GPS trackers already in your cars (Traccar, flespi, Wialon, Navixy, Samsara, Geotab, Mapon) and see every vehicle live on the map — next to, or instead of, driver phones.',
+    icon: 'map',
+    category: 'Integrations',
+    status: 'available',
+    defaultEnabled: false,
+    navIds: ['gps'],
+    routePrefixes: [],
+  },
+  {
+    // The fleet assistant (lib/assistant, components/assistant). No pages of
+    // its own — it lives in the topbar "Ask AI" button and the ⌘K palette.
+    // Each plan's monthly AI allowance + rate limits still apply (plans.ai_*).
+    key: 'assistant',
+    name: 'Rovora AI',
+    tagline: 'Ask your fleet anything',
+    description:
+      'Ask questions in plain English — which car cost the most, who skipped a pre-shift check, what expires this month — and get answers from your own fleet data, linked to the records behind them. Read-only: it never changes anything.',
+    icon: 'sparkle',
+    category: 'Operations',
+    status: 'available',
+    defaultEnabled: true,
+    navIds: [],
+    routePrefixes: [],
   },
   {
     key: 'invoices',

@@ -1,11 +1,13 @@
 import { Suspense } from 'react';
 import { requireRole } from '@/lib/auth/session';
 import { createAdminClient, createClient } from '@/lib/supabase/server';
+import { getFleetSettings } from '@/lib/settings/server';
 import { pendingInviteItems } from '@/lib/invites';
 import PendingInvites from '@/components/fleet/PendingInvites';
 import FleetShell from '@/components/fleet/FleetShell';
 import FleetPageSkeleton from '@/components/fleet/FleetPageSkeleton';
 import DriversWorkspace, { type DriverItem, type DocState } from '@/components/fleet/drivers/DriversWorkspace';
+import { can, requirePermission } from '@/lib/permissions';
 
 type FleetUser = Awaited<ReturnType<typeof requireRole>>;
 
@@ -40,6 +42,7 @@ function relativeTime(date: Date | null, now: Date): string {
 
 export default async function DriversPage() {
   const user = await requireRole(['admin', 'staff']);
+  await requirePermission(user, 'drivers', 'view');
   return (
     <FleetShell user={user} title="Drivers">
       <Suspense fallback={<FleetPageSkeleton variant="list" />}>
@@ -53,19 +56,27 @@ async function DriversContent({ user }: { user: FleetUser }) {
   const supabase = await createClient();
   const isAdmin = user.role === 'admin';
 
+  // Amber "expiring" badges use the fleet's warning window (Settings → Documents).
   const now = new Date();
   const soon = new Date();
-  soon.setDate(soon.getDate() + 30);
+  soon.setDate(soon.getDate() + (await getFleetSettings(user.organization_id))['documents.expiry_warning_days']);
   const weekStart = new Date(now);
   weekStart.setDate(now.getDate() - 7);
 
   const orgId = user.organization_id;
-  const [driversResult, assignmentsResult, shiftsResult, earningsResult] = await Promise.all([
-    supabase
+  const DRIVER_COLS = 'id, full_name, phone, status, assigned_vehicle_id, id_card_expiry_date, police_conduct_expiry_date, driving_license_expiry_date, vehicles:assigned_vehicle_id (registration_number)';
+  const loadDrivers = async () => {
+    const withArchive = await supabase
       .from('drivers')
-      .select('id, full_name, phone, status, assigned_vehicle_id, id_card_expiry_date, police_conduct_expiry_date, driving_license_expiry_date, vehicles:assigned_vehicle_id (registration_number)')
+      .select(`${DRIVER_COLS}, archived_at`)
       .eq('organization_id', orgId)
-      .order('full_name'),
+      .order('full_name');
+    if (!withArchive.error) return withArchive;
+    // Before the archive migration the column doesn't exist yet.
+    return supabase.from('drivers').select(DRIVER_COLS).eq('organization_id', orgId).order('full_name');
+  };
+  const [driversResult, assignmentsResult, shiftsResult, earningsResult] = await Promise.all([
+    loadDrivers(),
     supabase
       .from('driver_vehicle_assignments')
       .select('driver_id, vehicles:vehicle_id (registration_number)')
@@ -145,11 +156,21 @@ async function DriversContent({ user }: { user: FleetUser }) {
         police: docState(d.police_conduct_expiry_date, now, soon),
         license: docState(d.driving_license_expiry_date, now, soon),
       },
+      archived: !!d.archived_at,
+      archivedOn: d.archived_at
+        ? new Date(d.archived_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+        : undefined,
     };
   });
 
   // Admins also see invitations still waiting on people who already had an account.
   const invites = isAdmin ? await pendingInviteItems(createAdminClient(), orgId, ['driver']) : [];
 
-  return <DriversWorkspace drivers={drivers} canAdd={isAdmin} notice={<PendingInvites invites={invites} />} />;
+  return (
+    <DriversWorkspace
+      drivers={drivers}
+      canAdd={await can(user, 'drivers', 'create')}
+      notice={<PendingInvites invites={invites} />}
+    />
+  );
 }

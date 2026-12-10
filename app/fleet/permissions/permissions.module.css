@@ -147,7 +147,10 @@
 .tableWrapper {
   background: var(--bg-1);
   border-radius: var(--radius-lg);
-  overflow: hidden;
+  /* Scroll, don't clip: on a phone the Edit / Delete columns were cut off with
+     no way to reach them. */
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid var(--line-1);
 }
 
@@ -349,4 +352,17 @@
   .resourceDesc {
     display: none;
   }
+}
+
+/* A cell that isn't a switch (fixed for this role): "Always" or a dash, with the reason on hover. */
+.locked {
+  display: inline-block;
+  min-width: 44px;
+  font-size: 12px;
+  color: var(--text-4);
+  cursor: help;
+}
+.lockedOn {
+  color: var(--text-3);
+  font-weight: 500;
 }

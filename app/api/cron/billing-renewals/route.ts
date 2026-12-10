@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/server';
 import { isPlatformAdmin } from '@/lib/auth/platform';
 import { getStripe, isStripeEnabled } from '@/lib/billing/stripe';
 import { RENEWAL_WINDOW_MS, syncExtraVehicleBilling } from '@/lib/billing/vehicle-billing';
+import { syncGpsTrackerBilling } from '@/lib/billing/gps-billing';
 import { sendDueRenewalReminders, type ReminderRun } from '@/lib/billing/renewal-reminder';
 
 export const dynamic = 'force-dynamic';
@@ -18,9 +19,10 @@ const LOOKBACK_MS = 48 * 60 * 60 * 1000;
  * lib/billing/vehicle-billing); this job is what applies those reductions
  * "at renewal", per the 08 Dec 2026 pricing brief.
  *
- * It runs the normal extra-vehicle sync for every yearly fleet whose period
- * ends within the renewal window; inside that window the sync sets the exact
- * count with no proration. Idempotent — safe to run late or twice.
+ * It runs the normal extra-vehicle and Rovora GPS tracker syncs for every
+ * yearly fleet whose period ends within the renewal window; inside that window
+ * each sync sets the exact count with no proration. Idempotent — safe to run
+ * late or twice.
  *
  * It also emails each yearly fleet a reminder 14 days before it renews
  * (lib/billing/renewal-reminder), once per renewal.
@@ -62,12 +64,19 @@ export async function GET(request: Request) {
 
     const orgs = (data as { id: string }[] | null) ?? [];
     const errors: { organizationId: string; error: string }[] = [];
+    const syncs = [
+      ['extra vehicles', (id: string) => syncExtraVehicleBilling(id)],
+      ['GPS trackers', (id: string) => syncGpsTrackerBilling(id)],
+    ] as const;
     for (const org of orgs) {
-      try {
-        await syncExtraVehicleBilling(org.id);
-      } catch (e) {
-        console.error(`billing-renewals: sync failed for org ${org.id}:`, e);
-        errors.push({ organizationId: org.id, error: e instanceof Error ? e.message : String(e) });
+      // Each line separately, so a problem with one never leaves the other unsynced.
+      for (const [what, sync] of syncs) {
+        try {
+          await sync(org.id);
+        } catch (e) {
+          console.error(`billing-renewals: ${what} sync failed for org ${org.id}:`, e);
+          errors.push({ organizationId: org.id, error: `${what}: ${e instanceof Error ? e.message : String(e)}` });
+        }
       }
     }
 

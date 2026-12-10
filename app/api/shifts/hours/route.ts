@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getSession, isAdminOrStaff } from '@/lib/auth/session';
 import { round2 } from '@/lib/utils/settlementCalculations';
+import { permissionDenied } from '@/lib/permissions';
 
 const TIME_ZONE = process.env.NEXT_PUBLIC_TIME_ZONE || 'Europe/Malta';
 const OPEN_SHIFT_CAP_MS = 24 * 3_600_000;
@@ -33,6 +34,8 @@ export async function GET(request: Request) {
     if (!isAdminOrStaff(session)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
+    const denied = await permissionDenied(session, 'shifts', 'view');
+    if (denied) return denied;
 
     const { searchParams } = new URL(request.url);
     const driverId = searchParams.get('driver_id');

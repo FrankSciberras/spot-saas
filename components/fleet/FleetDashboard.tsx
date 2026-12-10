@@ -1,21 +1,21 @@
 'use client';
 
 import type { CSSProperties, ReactNode } from 'react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import FleetIcon from './FleetIcon';
 import GettingStartedCard, { type OnboardingState } from './GettingStartedCard';
+import BoltSetupDialog from './BoltSetupDialog';
+import type { ImportPanelData } from '@/lib/bolt/import-panel';
 import { useEnabledModules } from './FleetModulesProvider';
-import {
-  fmtEUR,
-  EarningsLineChart,
-  ProfitDonut,
-  ExpenseBars,
-  Sparkline,
-  UtilRing,
-  type EarningsDatum,
-  type ExpenseDatum,
-} from './FleetCharts';
+import { useCan } from './FleetPermissionsProvider';
+import type { PermissionResource } from '@/lib/types/database';
+import type { PermissionAction } from '@/lib/permissions-config';
+import { useFleetSetting } from './FleetSettingsProvider';
+import { EarningsLineChart, ProfitDonut, ExpenseBars, Sparkline, UtilRing, type EarningsDatum, type ExpenseDatum } from './FleetCharts';
+import { useMoney } from '@/components/fleet/FleetSettingsProvider';
+import LiveNowCard from './LiveNowCard';
+import { useLiveFleet, type LiveFleet, type LiveFleetInit } from './useLiveFleet';
 
 export interface DashStats {
   activeDrivers: number;
@@ -55,6 +55,12 @@ interface FleetDashboardProps {
   recentShifts: RecentShift[];
   /** Getting-started checklist state (admin only). Omitted → card not shown. */
   onboarding?: OnboardingState;
+  /** The Bolt import panel, once Bolt is connected but the fleet is still empty. */
+  boltImportPanel?: ImportPanelData | null;
+  /** Open the "bring your fleet in from Bolt" pop-up straight away (a new Bolt fleet, just signed up). */
+  openBoltSetup?: boolean;
+  /** Who's on shift / where / what's happening — seeds the Live now card. */
+  live: LiveFleetInit;
 }
 
 export default function FleetDashboard({
@@ -67,28 +73,53 @@ export default function FleetDashboard({
   expiringDocs,
   recentShifts,
   onboarding,
+  boltImportPanel = null,
+  openBoltSetup = false,
+  live,
 }: FleetDashboardProps) {
+  const fleet = useLiveFleet(live);
+  const hasFinancials = isAdmin && financialSeries.length > 0;
+  const boltStage = isAdmin ? onboarding?.boltImport ?? null : null;
+  const [boltOpen, setBoltOpen] = useState(openBoltSetup && boltStage !== null);
+  const closeBolt = useCallback(() => setBoltOpen(false), []);
+
+  // Arrived with ?setup=bolt (straight from sign-up): drop it from the address
+  // so a reload, or a bookmark, doesn't pop the set-up open again.
+  useEffect(() => {
+    if (!openBoltSetup) return;
+    window.history.replaceState(null, '', window.location.pathname);
+  }, [openBoltSetup]);
+
   return (
     <>
-      {isAdmin && onboarding && <GettingStartedCard state={onboarding} />}
+      {isAdmin && onboarding && <GettingStartedCard state={onboarding} onOpenBolt={() => setBoltOpen(true)} />}
+      {boltOpen && <BoltSetupDialog stage={boltStage} importPanel={boltImportPanel} onClose={closeBolt} />}
 
-      <HeroStrip userName={userName} stats={stats} totals={totals} financialSeries={financialSeries} isAdmin={isAdmin} />
+      <HeroStrip userName={userName} stats={stats} totals={totals} financialSeries={financialSeries} isAdmin={isAdmin} fleet={fleet} />
 
-      {isAdmin && financialSeries.length > 0 && (
-        <div className="split-main-side" style={{ display: 'grid', gridTemplateColumns: '1fr 420px', gap: 16, marginBottom: 16 }}>
-          <EarningsPanel data={financialSeries} totals={totals} />
-          <ExpiringDocsCard docs={expiringDocs} />
-        </div>
-      )}
+      {/* Live now sits beside Earnings; with no books yet it leads the row itself. */}
+      <div className="split-main-side" style={{ display: 'grid', gridTemplateColumns: '1fr 420px', gap: 16, marginBottom: 16 }}>
+        {hasFinancials ? (
+          <>
+            <EarningsPanel data={financialSeries} totals={totals} />
+            <LiveNowCard live={fleet} totalVehicles={stats.totalVehicles} />
+          </>
+        ) : (
+          <>
+            <LiveNowCard live={fleet} totalVehicles={stats.totalVehicles} wide />
+            <ExpiringDocsCard docs={expiringDocs} isAdmin={isAdmin} />
+          </>
+        )}
+      </div>
 
       <div className="grid-3" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 16, marginBottom: 16 }}>
         <FleetStatusCard stats={stats} />
         <RecentShiftsCard shifts={recentShifts} />
-        {(!isAdmin || financialSeries.length === 0) ? <ExpiringDocsCard docs={expiringDocs} /> : <QuickActionsCard isAdmin={isAdmin} />}
+        {hasFinancials ? <ExpiringDocsCard docs={expiringDocs} isAdmin={isAdmin} /> : <QuickActionsCard isAdmin={isAdmin} />}
       </div>
 
-      {isAdmin && financialSeries.length > 0 && (
-        <div className="grid-2" style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: 16, marginBottom: 24 }}>
+      {hasFinancials && (
+        <div className="split-main-side" style={{ display: 'grid', gridTemplateColumns: '1fr 420px', gap: 16, marginBottom: 24 }}>
           <ExpenseBreakdownCard totals={totals} data={expenseBreakdown} />
           <QuickActionsCard isAdmin={isAdmin} />
         </div>
@@ -104,18 +135,25 @@ function HeroStrip({
   totals,
   financialSeries,
   isAdmin,
+  fleet,
 }: {
   userName: string;
   stats: DashStats;
   totals: { income: number; expenses: number; profit: number };
   financialSeries: EarningsDatum[];
   isAdmin: boolean;
+  fleet: LiveFleet;
 }) {
+  // Amounts in the fleet's currency (Settings → General → Money).
+  const fmtEUR = useMoney();
   const [greeting, setGreeting] = useState('Hello');
   useEffect(() => {
     const h = new Date().getHours();
     setGreeting(h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening');
   }, []);
+
+  const onShift = fleet.counts.onShift;
+  const onBolt = fleet.bolt ? fleet.bolt.onRide + fleet.bolt.waiting + fleet.bolt.onBreak : 0;
 
   const spark = financialSeries.slice(-8).map((s) => ({ v: s.income }));
   const lastIncome = financialSeries.at(-1)?.income ?? 0;
@@ -128,8 +166,12 @@ function HeroStrip({
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 13, color: 'var(--text-3)', marginBottom: 4 }}>{greeting}, {userName}.</div>
           <div className="hero-h1-mobile" style={{ fontSize: 24, fontWeight: 500, letterSpacing: '-0.02em' }}>
-            {stats.activeDrivers > 0 ? (
-              <>Your fleet is <span style={{ color: 'var(--pos)' }}>up and running</span> today.</>
+            {onShift > 0 ? (
+              <>Your fleet is <span style={{ color: 'var(--pos)' }}>up and running</span> — {onShift} on shift.</>
+            ) : onBolt > 0 ? (
+              <>{onBolt} {onBolt === 1 ? 'driver' : 'drivers'} <span style={{ color: 'var(--pos)' }}>online on Bolt</span> right now.</>
+            ) : stats.activeDrivers > 0 ? (
+              <>Nobody is on shift right now.</>
             ) : (
               <>No drivers active right now.</>
             )}
@@ -143,9 +185,9 @@ function HeroStrip({
           value={`${stats.activeDrivers}`}
           suffix={`/ ${stats.totalDrivers}`}
           accent="var(--accent)"
-          delta={<><FleetIcon name="live" size={10} /> live</>}
+          delta={<><FleetIcon name="live" size={10} /> {onShift} on shift</>}
           deltaDir="neutral"
-          deltaLabel="on shift now"
+          deltaLabel="right now"
         />
         <HeroTile
           label="Active vehicles"
@@ -228,7 +270,7 @@ function HeroTile({
         {suffix && <span style={{ fontSize: 13, color: 'var(--text-3)' }}>{suffix}</span>}
       </div>
       <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           {delta != null && (
             <span style={{
               display: 'inline-flex', alignItems: 'center', gap: 3,
@@ -242,9 +284,10 @@ function HeroTile({
               {delta}
             </span>
           )}
-          {deltaLabel && <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>{deltaLabel}</span>}
+          {deltaLabel && <span style={{ fontSize: 11.5, color: 'var(--text-3)', whiteSpace: 'nowrap' }}>{deltaLabel}</span>}
         </div>
-        {spark}
+        {/* The sparkline gives way first when the tile is narrow (tablet). */}
+        {spark && <div style={{ flex: '0 1 140px', minWidth: 0, overflow: 'hidden', display: 'flex', justifyContent: 'flex-end' }}>{spark}</div>}
       </div>
     </div>
   );
@@ -252,17 +295,20 @@ function HeroTile({
 
 /* ───────────────────────── Earnings panel ───────────────────────── */
 function EarningsPanel({ data, totals }: { data: EarningsDatum[]; totals: { income: number; expenses: number; profit: number } }) {
+  // Amounts in the fleet's currency (Settings → General → Money).
+  const fmtEUR = useMoney();
   const margin = totals.income > 0 ? (totals.profit / totals.income) * 100 : 0;
+  // The Live now card beside it can make the row taller: the chart stays centred.
   return (
-    <Card>
+    <Card style={{ display: 'flex', flexDirection: 'column' }}>
       <CardHeader title="Earnings" subtitle="Last 12 weeks, week by week" />
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 0, borderTop: '1px solid var(--line-1)', borderBottom: '1px solid var(--line-1)' }}>
+      <div className="fleetMiniStats" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 0, borderTop: '1px solid var(--line-1)', borderBottom: '1px solid var(--line-1)' }}>
         <MiniStat label="Income" value={fmtEUR(totals.income, { decimals: 0 })} color="var(--pos)" />
         <MiniStat label="Expenses" value={fmtEUR(totals.expenses, { decimals: 0 })} color="var(--neg)" />
         <MiniStat label="Profit" value={fmtEUR(totals.profit, { decimals: 0 })} color="var(--accent)" />
         <MiniStat label="Margin" value={margin.toFixed(1) + '%'} color="var(--text-1)" noPipe />
       </div>
-      <div style={{ padding: '18px 18px 4px' }}>
+      <div style={{ padding: '18px 18px 4px', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
         <EarningsLineChart data={data} />
         <div style={{ display: 'flex', gap: 18, fontSize: 11.5, color: 'var(--text-3)', justifyContent: 'center', padding: '8px 0 2px' }}>
           <LegendDot color="#3ecf8e" label="Income" />
@@ -276,9 +322,9 @@ function EarningsPanel({ data, totals }: { data: EarningsDatum[]; totals: { inco
 
 function MiniStat({ label, value, color, noPipe }: { label: string; value: string; color: string; noPipe?: boolean }) {
   return (
-    <div style={{ padding: '14px 18px', borderRight: noPipe ? 'none' : '1px solid var(--line-1)' }}>
+    <div style={{ padding: '14px 18px', minWidth: 0, borderRight: noPipe ? 'none' : '1px solid var(--line-1)' }}>
       <div style={{ fontSize: 11.5, color: 'var(--text-3)', letterSpacing: '0.04em', textTransform: 'uppercase', marginBottom: 4 }}>{label}</div>
-      <span className="mono tnum" style={{ fontSize: 20, fontWeight: 500, color, letterSpacing: '-0.01em' }}>{value}</span>
+      <span className="mono tnum" style={{ fontSize: 20, fontWeight: 500, color, letterSpacing: '-0.01em', whiteSpace: 'nowrap' }}>{value}</span>
     </div>
   );
 }
@@ -362,11 +408,14 @@ function RecentShiftsCard({ shifts }: { shifts: RecentShift[] }) {
 }
 
 /* ───────────────────────── Expiring docs ───────────────────────── */
-function ExpiringDocsCard({ docs }: { docs: ExpiringDoc[] }) {
+function ExpiringDocsCard({ docs, isAdmin }: { docs: ExpiringDoc[]; isAdmin: boolean }) {
+  // Settings → Documents.
+  const warnDays = useFleetSetting('documents.expiry_warning_days');
+  const urgentDays = Math.min(useFleetSetting('documents.urgent_days'), warnDays);
   const sev = (d: number): { color: string; soft: string } =>
     d < 0 ? { color: 'var(--neg)', soft: 'var(--neg-soft)' }
-    : d <= 7 ? { color: 'var(--neg)', soft: 'var(--neg-soft)' }
-    : d <= 30 ? { color: 'var(--warn)', soft: 'var(--warn-soft)' }
+    : d <= urgentDays ? { color: 'var(--neg)', soft: 'var(--neg-soft)' }
+    : d <= warnDays ? { color: 'var(--warn)', soft: 'var(--warn-soft)' }
     : { color: 'var(--text-3)', soft: 'var(--bg-3)' };
 
   return (
@@ -378,7 +427,7 @@ function ExpiringDocsCard({ docs }: { docs: ExpiringDoc[] }) {
       />
       <div style={{ borderTop: '1px solid var(--line-1)' }}>
         {docs.length === 0 ? (
-          <EmptyRow text="Nothing expiring in the next 30 days. All good." />
+          <EmptyRow text={`Nothing expiring in the next ${warnDays} days. All good.`} />
         ) : (
           docs.map((d, i) => {
             const s = sev(d.daysLeft);
@@ -397,7 +446,7 @@ function ExpiringDocsCard({ docs }: { docs: ExpiringDoc[] }) {
                   <span className="mono" style={{ fontSize: 11, padding: '2px 7px', borderRadius: 4, background: s.soft, color: s.color }}>
                     {d.daysLeft < 0 ? `${Math.abs(d.daysLeft)}d overdue` : `${d.daysLeft}d`}
                   </span>
-                  <Link href={d.href} style={st.miniBtn} className="fleetHover">Renew</Link>
+                  <Link href={d.href} style={st.miniBtn} className="fleetHover">{isAdmin ? 'Renew' : 'View'}</Link>
                 </div>
               </div>
             );
@@ -430,15 +479,20 @@ function ExpenseBreakdownCard({ totals, data }: { totals: { income: number; expe
 /* ───────────────────────── Quick actions ───────────────────────── */
 function QuickActionsCard({ isAdmin = false }: { isAdmin?: boolean }) {
   const enabledModules = useEnabledModules();
-  const actions: { label: string; href: string; icon: string; module?: string; adminOnly?: boolean }[] = [
+  const can = useCan();
+  type QuickItem = { label: string; href: string; icon: string; module?: string; adminOnly?: boolean; perm?: [PermissionResource, PermissionAction] };
+  const all: QuickItem[] = [
     // First, because it is the one people reach for on the go: a €20 car wash
     // goes into the books now, not at the end of the week.
     { label: 'Add expense', href: '/fleet/earnings?add=expense', icon: 'euro', module: 'bookkeeping', adminOnly: true },
-    { label: 'Add driver', href: '/fleet/drivers/new', icon: 'driver' },
-    { label: 'Add vehicle', href: '/fleet/vehicles/new', icon: 'vehicle' },
-    { label: 'Manage rosters', href: '/fleet/rosters', icon: 'roster', module: 'rostering' },
-    { label: 'View shifts', href: '/fleet/shifts', icon: 'shift', module: 'rostering' },
-  ].filter((a) => (!a.module || enabledModules.has(a.module)) && (!a.adminOnly || isAdmin));
+    { label: 'Add driver', href: '/fleet/drivers/new', icon: 'driver', perm: ['drivers', 'create'] },
+    { label: 'Add vehicle', href: '/fleet/vehicles/new', icon: 'vehicle', perm: ['vehicles', 'create'] },
+    { label: 'Manage rosters', href: '/fleet/rosters', icon: 'roster', module: 'rostering', perm: ['rosters', 'view'] },
+    { label: 'View shifts', href: '/fleet/shifts', icon: 'shift', module: 'rostering', perm: ['shifts', 'view'] },
+  ];
+  const actions = all.filter(
+    (a) => (!a.module || enabledModules.has(a.module)) && (!a.adminOnly || isAdmin) && (!a.perm || can(a.perm[0], a.perm[1])),
+  );
   return (
     <Card>
       <CardHeader title="Quick actions" subtitle="Common tasks" />
@@ -457,8 +511,8 @@ function QuickActionsCard({ isAdmin = false }: { isAdmin?: boolean }) {
 }
 
 /* ───────────────────────── Primitives ───────────────────────── */
-function Card({ children }: { children: ReactNode }) {
-  return <div style={st.card}>{children}</div>;
+function Card({ children, style }: { children: ReactNode; style?: CSSProperties }) {
+  return <div style={style ? { ...st.card, ...style } : st.card}>{children}</div>;
 }
 
 function CardHeader({ title, subtitle, right }: { title: ReactNode; subtitle?: string; right?: ReactNode }) {

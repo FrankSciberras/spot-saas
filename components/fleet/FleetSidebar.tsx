@@ -15,12 +15,49 @@ import {
   BOTTOM_TAB_FALLBACKS,
   BOTTOM_TABS,
   DRIVER_BOTTOM_TABS,
+  DRIVER_MESSAGES_FALLBACK_TAB,
   DRIVER_NAV_GROUPS,
   NAV_GROUPS,
   canSeeNavItem,
   type NavItem,
 } from './navConfig';
+import { useCollapsedNavGroups } from './useCollapsedNavGroups';
+import { useCan, usePermissionSnapshot } from './FleetPermissionsProvider';
 import FleetIcon from './FleetIcon';
+import { badgeText, useUnreadMessages } from '@/components/messages/useUnreadMessages';
+
+/** Small unread pill for the Messages nav item / tab. */
+function UnreadPill({ count, railed = false, tab = false }: { count: number; railed?: boolean; tab?: boolean }) {
+  if (count <= 0) return null;
+  const pos: CSSProperties = tab
+    ? { position: 'absolute', top: 4, left: 'calc(50% + 6px)' }
+    : railed
+      ? { position: 'absolute', top: 2, right: 2 }
+      : { marginLeft: 'auto' };
+  return (
+    <span
+      aria-label={`${count} unread`}
+      style={{
+        ...pos,
+        minWidth: 18,
+        height: 18,
+        padding: '0 5px',
+        borderRadius: 9,
+        background: 'var(--accent)',
+        color: '#fff',
+        fontSize: 10,
+        fontWeight: 600,
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        lineHeight: 1,
+        ...(tab || railed ? { border: '2px solid var(--bg-1)' } : {}),
+      }}
+    >
+      {badgeText(count)}
+    </span>
+  );
+}
 
 /**
  * Raised centre button in the driver's mobile tab bar: one press to go online
@@ -32,6 +69,8 @@ function DriverShiftFab({ driverId }: { driverId: string | null }) {
   const pathname = usePathname();
   const [onShift, setOnShift] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Admin → Permissions → Driver: starting a shift can be switched off (ending one never is).
+  const canStart = useCan()('shifts', 'create');
 
   // Re-check whenever the driver navigates (e.g. right after starting a shift).
   useEffect(() => {
@@ -70,6 +109,7 @@ function DriverShiftFab({ driverId }: { driverId: string | null }) {
   const handlePress = async () => {
     if (busy) return;
     if (!onShift) {
+      if (!canStart) return;
       router.push('/driver/go-online');
       return;
     }
@@ -84,14 +124,16 @@ function DriverShiftFab({ driverId }: { driverId: string | null }) {
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
       <button
         onClick={handlePress}
-        disabled={busy}
+        disabled={busy || (!onShift && !canStart)}
         aria-label={onShift ? 'End shift' : 'Go online'}
+        title={!onShift && !canStart ? 'Your fleet hasn’t switched on starting shifts in the app' : undefined}
         style={{
           width: 52,
           height: 52,
           borderRadius: '50%',
           marginTop: -20,
           background: onShift ? 'var(--neg)' : 'var(--accent)',
+          opacity: !onShift && !canStart ? 0.4 : 1,
           color: '#fff',
           border: '4px solid var(--bg-1)',
           boxShadow: '0 6px 16px rgba(0, 0, 0, 0.35)',
@@ -145,7 +187,9 @@ export default function FleetSidebar({
   const pathname = usePathname();
   const { logoUrl } = useBranding();
   const enabledModules = useEnabledModules();
+  const permissions = usePermissionSnapshot();
   const { theme } = useFleetTheme();
+  const unreadMessages = useUnreadMessages();
 
   const railed = collapsed && !isMobile;
 
@@ -170,15 +214,22 @@ export default function FleetSidebar({
   const isDriver = variant === 'driver';
   const rootHref = isDriver ? '/driver' : '/fleet';
   const navGroups = isDriver ? DRIVER_NAV_GROUPS : NAV_GROUPS;
+  // Sections the person has folded away (remembered per browser).
+  const { collapsed: foldedGroups, toggle: toggleGroup } = useCollapsedNavGroups();
 
   // Identity, billing, profile, help and sign-out now live in the topbar
   // account menu (FleetAccountMenu) — the sidebar is navigation only.
+  // Driver pages aren't module-gated (no FleetModulesProvider there), so the
+  // driver's Messages item follows the unread endpoint's "enabled" answer.
+  const messagesOffForDriver = isDriver && unreadMessages.enabled === false;
   const canSee = (item: NavItem) =>
+    !(item.id === 'messages' && messagesOffForDriver) &&
     canSeeNavItem(item, {
       role: user?.role,
       alsoStaff: user?.also_staff,
       enabledModules,
       isDriver,
+      permissions,
     });
 
   const isActive = (href: string) =>
@@ -187,7 +238,7 @@ export default function FleetSidebar({
   // Mobile tab bar respects the same gates as the sidebar, topping up from the
   // fallback list so a fleet with modules switched off still gets a full bar.
   const bottomTabs: NavItem[] = isDriver
-    ? DRIVER_BOTTOM_TABS
+    ? DRIVER_BOTTOM_TABS.map((t) => (t.id === 'messages' && messagesOffForDriver ? DRIVER_MESSAGES_FALLBACK_TAB : t))
     : (() => {
         const picked = BOTTOM_TABS.filter(canSee);
         for (const extra of BOTTOM_TAB_FALLBACKS) {
@@ -249,13 +300,37 @@ export default function FleetSidebar({
 
       {railed && collapseToggle && <div style={s.railToggleRow}>{collapseToggle}</div>}
 
-      <nav style={{ ...s.nav, ...(railed ? s.navRail : {}) }}>
+      <nav className="fleetSideNav" style={{ ...s.nav, ...(railed ? s.navRail : {}), ...(isMobile ? s.navMobile : {}) }}>
         {navGroups.map((g, gi) => {
-          const items = g.items.filter(canSee);
-          if (!items.length) return null;
+          const allItems = g.items.filter(canSee);
+          if (!allItems.length) return null;
+          // A folded section still shows the page you're on, so you never lose
+          // your place. The icon rail never folds (no headers to click there).
+          const folded = !railed && !!g.label && foldedGroups.has(g.label);
+          const items = folded ? allItems.filter((item) => isActive(item.href)) : allItems;
+          const listId = `fleet-nav-${gi}`;
           return (
-            <div key={gi} style={{ marginBottom: railed ? 8 : 14 }}>
-              {g.label && (railed ? <div style={s.railDivider} /> : <div style={s.navLabel}>{g.label}</div>)}
+            <div key={gi} style={{ marginBottom: railed ? 8 : folded ? 6 : 14 }}>
+              {g.label &&
+                (railed ? (
+                  <div style={s.railDivider} />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(g.label!)}
+                    aria-expanded={!folded}
+                    aria-controls={listId}
+                    className="fleetNavGroupBtn"
+                    style={s.navGroupBtn}
+                    title={folded ? `Show ${g.label}` : `Hide ${g.label}`}
+                  >
+                    <span>{g.label}</span>
+                    <span style={{ display: 'flex', transition: 'transform 0.15s ease', transform: folded ? 'rotate(-90deg)' : 'none' }}>
+                      <FleetIcon name="chevron-down" size={12} stroke={2} />
+                    </span>
+                  </button>
+                ))}
+              <div id={listId}>
               {items.map((item) => {
                 const active = isActive(item.href);
                 return (
@@ -276,6 +351,7 @@ export default function FleetSidebar({
                       ...s.navItem,
                       ...(railed ? s.navItemRail : {}),
                       textDecoration: 'none',
+                      position: 'relative',
                     }}
                   >
                     {/* Colours come from .fleetNavItem / .fleetNavItemActive in
@@ -287,9 +363,11 @@ export default function FleetSidebar({
                         <span style={{ fontWeight: active ? 500 : 400 }}>{item.name}</span>
                       )}
                     </span>
+                    {item.id === 'messages' && <UnreadPill count={unreadMessages.count} railed={railed} />}
                   </Link>
                 );
               })}
+              </div>
             </div>
           );
         })}
@@ -305,10 +383,11 @@ export default function FleetSidebar({
         key={tab.href}
         href={tab.href}
         className={`fleetBottomTab${active ? ' fleetBottomTabActive' : ''}`}
-        style={{ ...s.bottomTab, ...(active ? s.bottomTabActive : {}) }}
+        style={{ ...s.bottomTab, ...(active ? s.bottomTabActive : {}), position: 'relative' }}
       >
         <FleetIcon name={tab.icon} size={20} stroke={active ? 1.9 : 1.6} />
         <span style={{ fontSize: 10.5, marginTop: 2 }}>{tab.name}</span>
+        {tab.id === 'messages' && <UnreadPill count={unreadMessages.count} tab />}
       </Link>
     );
   };
@@ -317,12 +396,19 @@ export default function FleetSidebar({
     return (
       <>
         {open && <div style={s.scrim} onClick={onClose} />}
-        <aside style={{ ...s.sidebar, ...s.sidebarMobile, transform: open ? 'translateX(0)' : 'translateX(-100%)' }}>
+        <aside
+          className="fleetDrawer"
+          // The shadow only while open — parked off-screen it bled a grey band down the left edge.
+          style={{ ...s.sidebar, ...s.sidebarMobile, transform: open ? 'translateX(0)' : 'translateX(-100%)', boxShadow: open ? s.sidebarMobile.boxShadow : 'none' }}
+          aria-hidden={!open}
+        >
           {body}
         </aside>
         <nav style={s.bottomBar}>
           {(isDriver ? bottomTabs.slice(0, 2) : bottomTabs).map(renderBottomTab)}
-          {isDriver && <DriverShiftFab driverId={user.driver_id ?? null} />}
+          {/* `user` is still null while a client page (driver Notifications) loads
+              its session — reading it unguarded crashed the page on phones. */}
+          {isDriver && <DriverShiftFab driverId={user?.driver_id ?? null} />}
           {isDriver && bottomTabs.slice(2).map(renderBottomTab)}
           <button
             onClick={onMenuToggle}
@@ -339,7 +425,7 @@ export default function FleetSidebar({
 
   return (
     <>
-      <aside style={{ ...s.sidebar, ...(railed ? s.sidebarRail : {}) }}>{body}</aside>
+      <aside className="fleetSidebar" style={{ ...s.sidebar, ...(railed ? s.sidebarRail : {}) }}>{body}</aside>
       {railed && tip && mounted && createPortal(
         <div
           className="fleetRailTip fleetTheme"
@@ -356,9 +442,14 @@ export default function FleetSidebar({
 }
 
 const s: Record<string, CSSProperties> = {
+  // Height comes from .fleetSidebar / .fleetDrawer in fleet-theme.css (they
+  // need a dvh-with-vh-fallback pair, which an inline style can't express).
+  // The bar is exactly one screen tall and its <nav> scrolls inside it: left
+  // to stretch with the page it scrolled away on long pages, and on a short
+  // tablet screen the last sections sat below the fold.
   sidebar: {
     width: 'var(--sidebar-w)',
-    minHeight: '100vh',
+    alignSelf: 'flex-start',
     background: 'var(--bg-0)',
     borderRight: '1px solid var(--line-1)',
     display: 'flex',
@@ -375,13 +466,11 @@ const s: Record<string, CSSProperties> = {
     top: 0,
     left: 0,
     bottom: 0,
-    width: 280,
-    minHeight: 'auto',
-    height: '100vh',
+    width: 'min(300px, 86vw)',
     // Full-screen on an iPhone the drawer starts behind the status bar.
     paddingTop: 'env(safe-area-inset-top, 0px)',
     zIndex: 50,
-    transition: 'transform 220ms cubic-bezier(.4,.0,.2,1)',
+    transition: 'transform 220ms cubic-bezier(.4,.0,.2,1), box-shadow 220ms ease',
     boxShadow: '8px 0 32px rgba(0,0,0,0.3)',
     background: 'var(--bg-1)',
   },
@@ -429,10 +518,31 @@ const s: Record<string, CSSProperties> = {
     alignItems: 'center',
     justifyContent: 'center',
   },
-  nav:{ flex: 1, overflowY: 'auto', padding: '14px 10px' },
+  // minHeight: 0 lets the list shrink below its content so it — not the page
+  // behind it — is what scrolls.
+  nav:{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '14px 10px' },
+  // The last links must clear the iPhone home indicator.
+  navMobile: { padding: '12px 10px calc(28px + env(safe-area-inset-bottom, 0px))', WebkitOverflowScrolling: 'touch' },
   navRail: { padding: '14px 8px', overflowX: 'hidden' },
-  navLabel: { fontSize: 10, fontWeight: 500, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--text-4)', padding: '8px 10px 4px' },
   railDivider: { height: 1, background: 'var(--line-1)', margin: '6px 8px 8px' },
+  // Section header that folds its list: same look as the old static label.
+  navGroupBtn: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    width: '100%',
+    fontFamily: 'inherit',
+    fontSize: 10,
+    fontWeight: 500,
+    letterSpacing: '0.1em',
+    textTransform: 'uppercase',
+    padding: '8px 10px 4px',
+    background: 'none',
+    border: 'none',
+    borderRadius: 5,
+    cursor: 'pointer',
+    textAlign: 'left',
+  },
   navItem: {
     display: 'flex',
     alignItems: 'center',

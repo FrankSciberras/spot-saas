@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import BoltMark from '@/components/shared/BoltMark';
 import styles from './GettingStartedCard.module.css';
 import { useEnabledModules } from './FleetModulesProvider';
 
@@ -12,21 +13,37 @@ export interface OnboardingState {
   hasPay: boolean;
   /** Fleet has created at least one settlement. */
   hasSettlement: boolean;
+  /**
+   * false = the owner skipped naming the fleet at sign-up and it's still
+   * "Default Fleet": adds a "Give your fleet a name" step (gone once renamed).
+   */
+  hasName?: boolean;
+  /**
+   * An empty fleet that works with Bolt (or hasn't said): 'offer' = not
+   * connected yet, 'finish' = connected but the drivers & cars aren't in yet.
+   * Shown above the steps — one import instead of typing everyone in.
+   */
+  boltImport?: 'offer' | 'finish' | null;
 }
+
+type StepKey = 'hasName' | 'hasDrivers' | 'hasVehicles' | 'hasPay' | 'hasSettlement';
 
 const DISMISS_KEY = 'rovora-getting-started-dismissed';
 
 interface Step {
-  key: keyof OnboardingState;
+  key: StepKey;
   label: string;
   hint: string;
   href: string;
   cta: string;
   /** Only shown when the fleet has this module on (undefined = always shown). */
   module?: string;
+  /** Only shown while this is false (not merely missing) in the state. */
+  onlyWhenFalse?: boolean;
 }
 
 const STEPS: Step[] = [
+  { key: 'hasName', label: 'Give your fleet a name', hint: 'It’s called “Default Fleet” for now', href: '/fleet/settings?tab=general', cta: 'Rename', onlyWhenFalse: true },
   { key: 'hasDrivers', label: 'Add your first driver', hint: 'Invite the people who drive for you', href: '/fleet/drivers/new', cta: 'Add driver' },
   { key: 'hasVehicles', label: 'Add your first vehicle', hint: 'Register a car in your fleet', href: '/fleet/vehicles/new', cta: 'Add vehicle' },
   { key: 'hasPay', label: 'Set up how you pay drivers', hint: 'A 2-minute guided interview', href: '/fleet/settlements/setup', cta: 'Set up pay', module: 'settlements' },
@@ -39,7 +56,14 @@ const STEPS: Step[] = [
  * the admin dismisses it. This is the low-friction whole-dashboard onboarding —
  * a checklist, not a forced tour.
  */
-export default function GettingStartedCard({ state }: { state: OnboardingState }) {
+export default function GettingStartedCard({
+  state,
+  onOpenBolt,
+}: {
+  state: OnboardingState;
+  /** Opens the Bolt set-up pop-up on the dashboard (otherwise the button goes to the Bolt page). */
+  onOpenBolt?: () => void;
+}) {
   const enabledModules = useEnabledModules();
   const [dismissed, setDismissed] = useState(false);
 
@@ -52,7 +76,9 @@ export default function GettingStartedCard({ state }: { state: OnboardingState }
   }, []);
 
   // Hide steps for modules the fleet has switched off (e.g. settlements pay setup).
-  const steps = STEPS.filter((s) => !s.module || enabledModules.has(s.module));
+  const steps = STEPS.filter(
+    (s) => (!s.module || enabledModules.has(s.module)) && (!s.onlyWhenFalse || state[s.key] === false),
+  );
   const done = steps.filter((s) => state[s.key]).length;
   const allDone = done === steps.length;
 
@@ -68,8 +94,9 @@ export default function GettingStartedCard({ state }: { state: OnboardingState }
     setDismissed(true);
   };
 
-  // The first not-yet-done step is the "next" one — highlighted.
-  const nextKey = steps.find((s) => !state[s.key])?.key;
+  // The first not-yet-done step is the "next" one — highlighted (unless the
+  // Bolt import above is the better next move).
+  const nextKey = state.boltImport ? undefined : steps.find((s) => !state[s.key])?.key;
 
   return (
     <div className={styles.card}>
@@ -86,6 +113,31 @@ export default function GettingStartedCard({ state }: { state: OnboardingState }
       <div className={styles.progressTrack}>
         <div className={styles.progressFill} style={{ width: `${(done / steps.length) * 100}%` }} />
       </div>
+
+      {state.boltImport && (
+        <div className={styles.boltOffer}>
+          <span className={styles.boltMark} aria-hidden><BoltMark size={20} /></span>
+          <span className={styles.stepText}>
+            <span className={styles.stepLabel}>
+              {state.boltImport === 'finish' ? 'Finish bringing your Bolt fleet in' : 'Work with Bolt? Bring your whole fleet across in one go'}
+            </span>
+            <span className={styles.stepHint}>
+              {state.boltImport === 'finish'
+                ? 'Your Bolt account is connected — add every driver and car with one click.'
+                : 'Connect your Bolt account and every driver and car is added for you. Or add them by hand below.'}
+            </span>
+          </span>
+          {onOpenBolt ? (
+            <button type="button" className="btn btn-sm btn-primary" onClick={onOpenBolt}>
+              {state.boltImport === 'finish' ? 'Add my fleet' : 'Import from Bolt'}
+            </button>
+          ) : (
+            <Link href={state.boltImport === 'finish' ? '/fleet/bolt#bolt-import' : '/fleet/bolt'} className="btn btn-sm btn-primary">
+              {state.boltImport === 'finish' ? 'Add my fleet' : 'Import from Bolt'}
+            </Link>
+          )}
+        </div>
+      )}
 
       <div className={styles.steps}>
         {steps.map((s) => {

@@ -6,7 +6,10 @@ import ErrorRecovery from '@/components/shared/ErrorRecovery';
 import SplashScreen from '@/components/shared/SplashScreen';
 import { ThemeProvider } from '@/components/shared/ThemeProvider';
 import SiteAnalytics from '@/components/analytics/SiteAnalytics';
+import SitePopups from '@/components/marketing/popups/SitePopups';
 import { figtree } from '@/lib/rovoraFonts';
+import { HANDOFF_ATTR, HANDOFF_FLAG_KEY } from '@/lib/onboarding';
+import { OG_IMAGE, OG_LOCALE } from '@/lib/seo';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://rovora.eu'),
@@ -37,11 +40,12 @@ export const metadata: Metadata = {
   openGraph: {
     type: 'website',
     siteName: 'Rovora',
-    images: [{ url: '/og-image.png', width: 1200, height: 630, alt: 'Rovora — fleet management software' }],
+    locale: OG_LOCALE,
+    images: [OG_IMAGE],
   },
   twitter: {
     card: 'summary_large_image',
-    images: ['/og-image.png'],
+    images: [{ url: OG_IMAGE.url, alt: OG_IMAGE.alt }],
   },
   appleWebApp: {
     capable: true,
@@ -54,6 +58,13 @@ export const metadata: Metadata = {
   icons: {
     icon: '/favicon.ico',
     apple: '/icons/apple-touch-icon.png',
+  },
+  // Domain ownership checks. Rendered as <meta> tags in the server HTML <head>
+  // of every page (Meta Business Manager reads the home page).
+  verification: {
+    other: {
+      'facebook-domain-verification': 'ew3jf3he9969hrjkeltpuvasa3457l',
+    },
   },
 };
 
@@ -80,7 +91,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
+    // iOS Safari reads only the PREFIXED -webkit-text-size-adjust, and the CSS
+    // minifier strips that prefix from globals.css (its browser targets don't
+    // include iOS), so without this iPhones blew table text up to ~2× size.
+    // An inline style is never rewritten by the minifier.
+    // suppressHydrationWarning: the hand-off script below may add an attribute to <html> before React loads.
+    <html lang="en" style={{ WebkitTextSizeAdjust: '100%' }} suppressHydrationWarning>
       {/*
         The inline <head> style block that used to live here is gone. It defined
         a `.splash-fallback` class no component ever applied, and its
@@ -91,6 +107,14 @@ export default function RootLayout({
         the universal reset in globals.css.
       */}
       <body className={figtree.className}>
+        {/* Before first paint: arriving from the sign-up hand-off (/thank-you/welcome,
+            itself a loading screen), hide the boot splash with CSS so the dashboard
+            appears straight away instead of flashing green first. See SplashScreen. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{if(sessionStorage.getItem(${JSON.stringify(HANDOFF_FLAG_KEY)}))document.documentElement.setAttribute(${JSON.stringify(HANDOFF_ATTR)},'')}catch(e){}`,
+          }}
+        />
         <ThemeProvider>
           <ServiceWorkerRegistration />
           <SplashScreen>
@@ -101,6 +125,8 @@ export default function RootLayout({
               plus Google Tag Manager once a visitor clicks "Allow". Inert
               inside the signed-in app (see lib/analytics/client.ts + gtm.ts). */}
           <SiteAnalytics />
+          {/* Pop-ups set in Admin Console → Popups. Public pages only. */}
+          <SitePopups />
         </ThemeProvider>
       </body>
     </html>

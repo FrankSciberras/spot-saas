@@ -1,16 +1,27 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import * as Sentry from '@sentry/nextjs';
 import { rovoraFontVars } from '@/lib/rovoraFonts';
-
-const REFRESH_KEY = 'error_page_refresh';
+import {
+  isChunkLoadError,
+  isConnectionError,
+  isReloadableNow,
+  markRefreshed,
+  recentlyRefreshed,
+} from '@/lib/reloadable-errors';
 
 /**
  * Root error boundary. Restyled to the Rovora design system (.rovora-site tokens
  * + button classes from app/rovora-site.css, which is imported globally).
  *
- * Behaviour is unchanged: gateway-style errors (502/503/504/fetch) auto-refresh
- * once after a short countdown; everything else shows a manual recovery card.
+ * Gateway-style errors (502/503/504/fetch) auto-refresh once after a short
+ * countdown. A failed chunk load (the app was updated under an open tab) or a
+ * connection that dropped mid-download reloads straight away. Everything else
+ * shows a manual recovery card. The same sessionStorage guard stops any of
+ * them from looping: a second failure within 15 seconds shows the card.
+ * What counts as reloadable lives in lib/reloadable-errors.ts, shared with
+ * global-error.tsx.
  */
 export default function GlobalError({
   error,
@@ -22,6 +33,12 @@ export default function GlobalError({
   const [countdown, setCountdown] = useState(3);
   const [hasRefreshed, setHasRefreshed] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
+
+  // This boundary catches most errors before global-error.tsx would, so it
+  // reports them itself. Otherwise Sentry never sees what users hit here.
+  useEffect(() => {
+    Sentry.captureException(error);
+  }, [error]);
 
   // Match the visitor's OS colour scheme so the card never feels out of place.
   useEffect(() => {
@@ -36,12 +53,17 @@ export default function GlobalError({
       error.message?.includes('Bad Gateway') ||
       error.message?.includes('fetch');
 
-    const lastAttempt = sessionStorage.getItem(REFRESH_KEY);
-    const recentlyRefreshed = lastAttempt && Date.now() - parseInt(lastAttempt, 10) < 15000;
+    const alreadyRetried = recentlyRefreshed();
 
-    if (isGatewayError && !recentlyRefreshed) {
+    if (isReloadableNow(error) && !alreadyRetried) {
+      markRefreshed();
+      window.location.reload();
+      return;
+    }
+
+    if (isGatewayError && !alreadyRetried) {
       setHasRefreshed(false);
-      sessionStorage.setItem(REFRESH_KEY, Date.now().toString());
+      markRefreshed();
 
       const timer = setInterval(() => {
         setCountdown((c) => {
@@ -61,6 +83,9 @@ export default function GlobalError({
   }, [error]);
 
   const reconnecting = !hasRefreshed;
+  // While an immediate reload is under way, the spinner card says why.
+  const updating = reconnecting && isChunkLoadError(error);
+  const dropped = reconnecting && !updating && isConnectionError(error);
 
   return (
     <div className={`rovora-site ${rovoraFontVars}`} data-theme={theme}>
@@ -95,11 +120,17 @@ export default function GlobalError({
             )}
           </div>
 
-          <h1 style={st.title}>{reconnecting ? 'Reconnecting…' : 'Something went wrong'}</h1>
+          <h1 style={st.title}>
+            {updating ? 'Updating Rovora…' : reconnecting ? 'Reconnecting…' : 'Something went wrong'}
+          </h1>
           <p style={st.sub}>
-            {reconnecting
-              ? `The server didn't respond. Trying again in ${countdown}s.`
-              : 'We hit an unexpected error loading this page. You can try again or refresh.'}
+            {updating
+              ? 'A new version of Rovora was just released. Loading it now.'
+              : dropped
+                ? 'The connection dropped while this page was loading. Loading it again.'
+                : reconnecting
+                  ? `The server didn't respond. Trying again in ${countdown}s.`
+                  : 'We hit an unexpected error loading this page. You can try again or refresh.'}
           </p>
 
           {error.digest && !reconnecting && (

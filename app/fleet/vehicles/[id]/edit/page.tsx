@@ -5,6 +5,7 @@ import FleetShell from '@/components/fleet/FleetShell';
 import FleetBackLink from '@/components/fleet/FleetBackLink';
 import VehicleForm from '@/components/admin/VehicleForm';
 import styles from '@/components/admin/AdminForms.module.css';
+import { requirePermission } from '@/lib/permissions';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -15,7 +16,8 @@ interface PageProps {
  */
 export default async function EditVehiclePage({ params }: PageProps) {
   const { id } = await params;
-  const user = await requireRole(['admin']);
+  const user = await requireRole(['admin', 'staff']);
+  await requirePermission(user, 'vehicles', 'edit');
   const supabase = await createClient();
 
   // Fetch the vehicle
@@ -48,10 +50,12 @@ export default async function EditVehiclePage({ params }: PageProps) {
 
   return (
     <FleetShell user={user} title={`Edit: ${vehicle.registration_number}`}>
-      <FleetBackLink href={`/fleet/vehicles/${id}`} label="Back to vehicle" />
       <div className={styles.pageHeader}>
         <div className={styles.pageTitleMain}>
-          <h2>Edit Vehicle</h2>
+          <div className="fleetTitleRow">
+            <FleetBackLink href={`/fleet/vehicles/${id}`} label="Back to vehicle" />
+            <h2>Edit Vehicle</h2>
+          </div>
           <span className={styles.subtitle}>
             Updating: {vehicle.registration_number} - {vehicle.make} {vehicle.model}
           </span>

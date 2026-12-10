@@ -2,6 +2,7 @@
 
 import { useState, useRef, useCallback, useEffect } from 'react';
 import FleetIcon from '@/components/fleet/FleetIcon';
+import { useFleetSetting } from '@/components/fleet/FleetSettingsProvider';
 import CarDiagram, { ZONE_LABELS } from './CarDiagram';
 import type {
   VehicleDamage,
@@ -17,6 +18,10 @@ interface VehicleDamageTrackerProps {
   vehicleId: string;
   initialDamages: VehicleDamage[];
   isAdmin: boolean;
+  /** Admin → Permissions (admins always). */
+  canCreate?: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
   sideZoneConfig?: Record<string, { path: string; hoverColor?: string }>;
   topZoneConfig?: Record<string, { path: string; hoverColor?: string }>;
   sideImageUrl?: string;
@@ -45,7 +50,7 @@ function formatDate(dateStr: string): string {
   });
 }
 
-export default function VehicleDamageTracker({ vehicleId, initialDamages, isAdmin, sideZoneConfig, topZoneConfig, sideImageUrl, topImageUrl }: VehicleDamageTrackerProps) {
+export default function VehicleDamageTracker({ vehicleId, initialDamages, isAdmin, canCreate = true, canEdit = true, canDelete = isAdmin, sideZoneConfig, topZoneConfig, sideImageUrl, topImageUrl }: VehicleDamageTrackerProps) {
   const [damages, setDamages] = useState<VehicleDamage[]>(initialDamages);
   const [selectedZone, setSelectedZone] = useState<DamageZone | null>(null);
   const [hoveredZone, setHoveredZone] = useState<DamageZone | null>(null);
@@ -70,7 +75,10 @@ export default function VehicleDamageTracker({ vehicleId, initialDamages, isAdmi
   const [formSeverity, setFormSeverity] = useState<DamageSeverity>('minor');
   const [formStatus, setFormStatus] = useState<DamageStatus>('open');
   const [formRepairCost, setFormRepairCost] = useState('');
-  const [formCurrency, setFormCurrency] = useState('EUR');
+  // New damage costs default to the fleet's currency (Settings → General → Money).
+  const fleetCurrency = useFleetSetting('finance.currency');
+  const currencyChoices = Array.from(new Set([fleetCurrency, 'EUR', 'USD', 'GBP']));
+  const [formCurrency, setFormCurrency] = useState<string>(fleetCurrency);
   const [formNotes, setFormNotes] = useState('');
   const [formImages, setFormImages] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -115,7 +123,7 @@ export default function VehicleDamageTracker({ vehicleId, initialDamages, isAdmi
     setFormSeverity('minor');
     setFormStatus('open');
     setFormRepairCost('');
-    setFormCurrency('EUR');
+    setFormCurrency(fleetCurrency);
     setFormNotes('');
     setFormImages([]);
     setEditingDamage(null);
@@ -437,9 +445,11 @@ export default function VehicleDamageTracker({ vehicleId, initialDamages, isAdmi
         </div>
 
         <div style={{ marginLeft: 'auto' }}>
-          <button className="btn btn-primary" onClick={() => openAddModal(selectedZone || undefined)}>
-            + Add Damage
-          </button>
+          {canCreate && (
+            <button className="btn btn-primary" onClick={() => openAddModal(selectedZone || undefined)}>
+              + Add Damage
+            </button>
+          )}
         </div>
       </div>
 
@@ -503,10 +513,12 @@ export default function VehicleDamageTracker({ vehicleId, initialDamages, isAdmi
               )}
 
               <div className={styles.damageCardActions}>
-                <button className="btn btn-sm btn-outline" onClick={() => openEditModal(damage)}>
-                  Edit
-                </button>
-                {isAdmin && (
+                {canEdit && (
+                  <button className="btn btn-sm btn-outline" onClick={() => openEditModal(damage)}>
+                    Edit
+                  </button>
+                )}
+                {canDelete && (
                   deletingId === damage.id ? (
                     <>
                       <button
@@ -552,9 +564,11 @@ export default function VehicleDamageTracker({ vehicleId, initialDamages, isAdmi
               : 'Click on a zone in the diagram above or use the button to report a damage.'
             }
           </div>
-          <button className="btn btn-primary" onClick={() => openAddModal(selectedZone || undefined)}>
-            + Add Damage
-          </button>
+          {canCreate && (
+            <button className="btn btn-primary" onClick={() => openAddModal(selectedZone || undefined)}>
+              + Add Damage
+            </button>
+          )}
         </div>
       )}
 
@@ -639,9 +653,9 @@ export default function VehicleDamageTracker({ vehicleId, initialDamages, isAdmi
                       onChange={(e) => setFormCurrency(e.target.value)}
                       style={{ width: '70px', flexShrink: 0 }}
                     >
-                      <option value="EUR">EUR</option>
-                      <option value="USD">USD</option>
-                      <option value="GBP">GBP</option>
+                      {currencyChoices.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
                     </select>
                     <input
                       type="number"

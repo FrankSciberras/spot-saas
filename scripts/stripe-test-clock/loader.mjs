@@ -4,8 +4,9 @@
 // Lets the app's billing code (lib/billing/*.ts) run in plain Node:
 //   - '@/…' resolves to the repo root, and extensionless imports find the .ts
 //     file, the way Next's bundler does;
-//   - the database, the plan list, email and the site URL are swapped for the
-//     stand-ins in ./stubs, so nothing touches Supabase or sends mail.
+//   - the database, the plan list, email, the site URL and the billing history
+//     are swapped for the stand-ins in ./stubs, so nothing touches Supabase or
+//     sends mail.
 // Stripe itself is real — the script only runs with a TEST-mode key.
 // =============================================================================
 
@@ -22,6 +23,7 @@ const STUBS = {
   '@/lib/email/renewal': 'email-renewal.mjs',
   '@/lib/urls': 'urls.mjs',
   './plans-data': 'plans-data.mjs',
+  './billing-events': 'billing-events.mjs',
 };
 
 export async function resolve(specifier, context, next) {

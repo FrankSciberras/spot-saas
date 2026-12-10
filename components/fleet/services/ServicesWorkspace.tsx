@@ -3,7 +3,7 @@
 import { type CSSProperties, type ReactNode, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import FleetIcon from '@/components/fleet/FleetIcon';
-import { fmtEUR } from '@/components/fleet/FleetCharts';
+import { useFleetSetting, useMoney } from '@/components/fleet/FleetSettingsProvider';
 
 export type SvcStatus = 'scheduled' | 'in_progress' | 'overdue' | 'completed';
 
@@ -38,6 +38,8 @@ interface Props {
   dueSoon: DueSoonVehicle[];
   overdueCount: number;
   spendMonth: number;
+  /** Admin → Permissions: may log a service (admins always). */
+  canCreate?: boolean;
 }
 
 const SVC_STATUS: Record<SvcStatus, { label: string; color: string; bg: string; dot: string }> = {
@@ -90,8 +92,12 @@ function SvcStat({ label, value, sub, icon, accent }: { label: string; value: Re
   );
 }
 
-export default function ServicesWorkspace({ records, spend6mo, dueSoon, overdueCount, spendMonth }: Props) {
+export default function ServicesWorkspace({ records, spend6mo, dueSoon, overdueCount, spendMonth, canCreate = true }: Props) {
+  // Amounts in the fleet's currency (Settings → General → Money).
+  const fmtEUR = useMoney();
   const router = useRouter();
+  // "Due soon" distance (Settings → Maintenance).
+  const dueSoonKm = useFleetSetting('maintenance.service_due_km');
   const [filter, setFilter] = useState<'all' | SvcStatus>('all');
   const [search, setSearch] = useState('');
 
@@ -131,9 +137,11 @@ export default function ServicesWorkspace({ records, spend6mo, dueSoon, overdueC
               <button style={st.secondaryBtn} className="fleetHover" onClick={() => router.refresh()}>
                 <FleetIcon name="filter" size={14} /> Refresh
               </button>
-              <button style={st.primaryBtn} className="fleetHover" onClick={() => router.push('/fleet/services/new')}>
-                <FleetIcon name="plus" size={14} stroke={2.2} /> Schedule service
-              </button>
+              {canCreate && (
+                <button style={st.primaryBtn} className="fleetHover" onClick={() => router.push('/fleet/services/new')}>
+                  <FleetIcon name="plus" size={14} stroke={2.2} /> Schedule service
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -179,7 +187,7 @@ export default function ServicesWorkspace({ records, spend6mo, dueSoon, overdueC
                 <div
                   key={s.id}
                   style={{ ...st.svcRow, borderBottom: i < list.length - 1 ? '1px solid var(--line-1)' : 'none', cursor: 'pointer' }}
-                  className="fleetNavItem"
+                  className="fleetNavItem fleetRowStack"
                   onClick={() => router.push(`/fleet/services/${s.id}`)}
                 >
                   <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, minWidth: 0, flex: 1 }}>
@@ -195,7 +203,7 @@ export default function ServicesWorkspace({ records, spend6mo, dueSoon, overdueC
                           title={`Open vehicle ${s.plate}`}
                           onClick={(e) => { e.stopPropagation(); router.push(`/fleet/vehicles/${s.vehicleId}`); }}
                           onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); router.push(`/fleet/vehicles/${s.vehicleId}`); } }}
-                          style={{ fontSize: 11.5, color: 'var(--text-3)', background: 'var(--bg-2)', padding: '1px 6px', borderRadius: 4, cursor: 'pointer' }}
+                          style={{ fontSize: 11.5, color: 'var(--text-3)', background: 'var(--bg-2)', padding: '1px 6px', borderRadius: 4, cursor: 'pointer', whiteSpace: 'nowrap' }}
                         >
                           {s.plate}
                         </span>
@@ -205,8 +213,8 @@ export default function ServicesWorkspace({ records, spend6mo, dueSoon, overdueC
                       </div>
                     </div>
                   </div>
-                  <div style={st.svcRight}>
-                    <div style={{ textAlign: 'right' }}>
+                  <div style={st.svcRight} className="fleetRowStackEnd">
+                    <div style={{ textAlign: 'right' }} className="fleetRowStackMeta">
                       <div className="mono tnum" style={{ fontSize: 13, fontWeight: 500, color: s.cost ? 'var(--text-1)' : 'var(--text-3)' }}>
                         {s.cost ? fmtEUR(s.cost, { decimals: 0 }) : '—'}
                       </div>
@@ -246,7 +254,7 @@ export default function ServicesWorkspace({ records, spend6mo, dueSoon, overdueC
             <CardHeader title="Due soon" subtitle="By distance to next service" />
             <div style={{ borderTop: '1px solid var(--line-1)', padding: '4px 14px 12px' }}>
               {dueSoon.map((v, i) => {
-                const near = v.kmRemaining < 2000;
+                const near = v.kmRemaining < dueSoonKm;
                 const overdue = v.kmRemaining <= 0;
                 return (
                   <div key={v.vehicleId} style={{ ...st.dueRow, borderBottom: i < dueSoon.length - 1 ? '1px solid var(--line-1)' : 'none', cursor: 'pointer' }} onClick={() => router.push(`/fleet/vehicles/${v.vehicleId}`)}>

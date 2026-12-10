@@ -4,7 +4,10 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import FleetIcon from '@/components/fleet/FleetIcon';
+import { useFleetSetting } from '@/components/fleet/FleetSettingsProvider';
 import DeleteDriverButton from '@/components/admin/DeleteDriverButton';
+import ArchiveDriverButton from '@/components/admin/ArchiveDriverButton';
+import FleetBackLink from '@/components/fleet/FleetBackLink';
 import styles from './DriverProfile.module.css';
 
 /* ─── Types ─── */
@@ -43,6 +46,8 @@ interface DriverData {
   notes: string | null;
   created_at: string;
   updated_at: string;
+  /** Set when the fleet archived this driver (no access, history kept). */
+  archived_at?: string | null;
   users?: { id: string; email: string } | null;
   vehicles?: { id: string; registration_number: string; make: string; model: string } | null;
 }
@@ -60,7 +65,13 @@ interface DriverProfileProps {
   documents: FileRecord[];
   recentShifts: ShiftRecord[];
   isAdmin: boolean;
+  /** Admin → Permissions: may change details and car assignments (admins always). */
+  canEdit?: boolean;
+  /** Admin → Permissions: may archive, restore and remove (admins always). */
+  canDelete?: boolean;
   alsoStaff?: boolean;
+  /** For a driver with no login yet: an email we already know for them (e.g. from Bolt), to prefill the invite. */
+  suggestedEmail?: string | null;
 }
 
 /* ─── SVG Icons ─── */
@@ -74,19 +85,20 @@ const formatDate = (dateStr: string | null): string => {
   return new Date(dateStr).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 };
 
-const getExpiryStatus = (dateStr: string | null): 'ok' | 'warning' | 'danger' | null => {
+/** `warnDays` = the fleet's warning window (Settings → Documents). */
+const getExpiryStatus = (dateStr: string | null, warnDays: number): 'ok' | 'warning' | 'danger' | null => {
   if (!dateStr) return null;
   const date = new Date(dateStr);
   const now = new Date();
-  const thirtyDays = new Date();
-  thirtyDays.setDate(now.getDate() + 30);
+  const soon = new Date();
+  soon.setDate(now.getDate() + warnDays);
   if (date < now) return 'danger';
-  if (date <= thirtyDays) return 'warning';
+  if (date <= soon) return 'warning';
   return 'ok';
 };
 
-const getExpiryLabel = (dateStr: string | null): string => {
-  const status = getExpiryStatus(dateStr);
+const getExpiryLabel = (dateStr: string | null, warnDays: number): string => {
+  const status = getExpiryStatus(dateStr, warnDays);
   if (status === 'danger') return 'Expired';
   if (status === 'warning') return 'Expiring soon';
   return '';
@@ -150,8 +162,9 @@ function EditableField({
     if (e.key === 'Escape') cancel();
   };
 
-  const expiryStatus = expiryDate ? getExpiryStatus(expiryDate) : null;
-  const expiryText = expiryDate ? getExpiryLabel(expiryDate) : '';
+  const warnDays = useFleetSetting('documents.expiry_warning_days');
+  const expiryStatus = expiryDate ? getExpiryStatus(expiryDate, warnDays) : null;
+  const expiryText = expiryDate ? getExpiryLabel(expiryDate, warnDays) : '';
 
   if (editing) {
     return (
@@ -286,8 +299,9 @@ function StatCard({ icon, label, value, sub, accent }: {
 /* ═══════════════════════════════════════════════════════════════════════════
    Main Component
    ═══════════════════════════════════════════════════════════════════════════ */
-export default function DriverProfile({ driver: initialDriver, vehicles, documents: initialDocuments, recentShifts, isAdmin, alsoStaff: initialAlsoStaff }: DriverProfileProps) {
+export default function DriverProfile({ driver: initialDriver, vehicles, documents: initialDocuments, recentShifts, isAdmin, canEdit = isAdmin, canDelete = isAdmin, alsoStaff: initialAlsoStaff, suggestedEmail }: DriverProfileProps) {
   const router = useRouter();
+  const warnDays = useFleetSetting('documents.expiry_warning_days');
   const [driver, setDriver] = useState(initialDriver);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [alsoStaff, setAlsoStaff] = useState(initialAlsoStaff ?? false);
@@ -297,6 +311,10 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [resettingPassword, setResettingPassword] = useState(false);
+  // Driver-app invite for a driver with no login (e.g. imported from Bolt).
+  const [inviteEmail, setInviteEmail] = useState(suggestedEmail ?? '');
+  const [inviting, setInviting] = useState(false);
+  const [invitePending, setInvitePending] = useState<string | null>(null);
 
   /* Vehicle assignment state */
   const [assignedVehicleIds, setAssignedVehicleIds] = useState<string[]>(() =>
@@ -446,6 +464,40 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
     }
   };
 
+  /* ── Invite a driver with no login to the driver app ── */
+  const handleInvite = async () => {
+    const email = inviteEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      showMessage('error', 'Enter the driver’s email address.');
+      return;
+    }
+    setInviting(true);
+    try {
+      const res = await fetch('/api/members/invite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, full_name: driver.full_name, role: 'driver', driver_id: driver.id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showMessage('error', data.error || 'Could not send the invite. Please try again.');
+        return;
+      }
+      if (data?.data?.pending) {
+        // They already have a Rovora account: they're linked to this driver when they accept.
+        setInvitePending(email);
+        return;
+      }
+      const uid: string | undefined = data?.data?.userId;
+      if (uid) setDriver((d) => ({ ...d, user_id: uid, users: { id: uid, email } }));
+      showMessage('success', `Invite sent to ${email} — they’ll get an email to set their password and sign in to the driver app.`);
+    } catch {
+      showMessage('error', 'Could not send the invite. Please try again.');
+    } finally {
+      setInviting(false);
+    }
+  };
+
   /* ── Toggle Staff Access ── */
   const handleToggleStaff = async () => {
     if (!driver.user_id) return;
@@ -483,7 +535,7 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
     const days = Math.ceil((+new Date(docExpiries[0].date) - Date.now()) / 86_400_000);
     expirySub = docExpiries[0].label;
     if (days < 0) { expiryValue = 'Expired'; expiryColor = 'var(--neg)'; }
-    else { expiryValue = `${days} day${days === 1 ? '' : 's'}`; expiryColor = days <= 30 ? 'var(--warn)' : 'var(--accent)'; }
+    else { expiryValue = `${days} day${days === 1 ? '' : 's'}`; expiryColor = days <= warnDays ? 'var(--warn)' : 'var(--accent)'; }
   }
 
   /* ═══════════════════════════════════════════════════════════════════════
@@ -500,23 +552,32 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
 
       {/* ── Header ── */}
       <div className={styles.header}>
-        <Link href="/fleet/drivers" className={styles.backLink}>
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5M12 19l-7-7 7-7" /></svg>
-          Back to drivers
-        </Link>
         <div className={styles.heroCard}>
+          <FleetBackLink href="/fleet/drivers" label="Back to drivers" />
           <div className={styles.avatar}>{getInitials(driver.full_name)}</div>
           <div className={styles.heroInfo}>
             <h1 className={styles.heroName}>{driver.full_name}</h1>
             <div className={styles.heroBadges}>
-              <span className={`badge ${driver.status === 'active' ? 'badge-success' : 'badge-secondary'}`}>
-                {driver.status}
-              </span>
+              {initialDriver.archived_at ? (
+                <span className="badge badge-secondary">archived</span>
+              ) : (
+                <span className={`badge ${driver.status === 'active' ? 'badge-success' : 'badge-secondary'}`}>
+                  {driver.status}
+                </span>
+              )}
               <span className="badge badge-info">{employmentLabel(driver.employment_type)}</span>
             </div>
           </div>
         </div>
       </div>
+
+      {initialDriver.archived_at && (
+        <div className="alert alert-info" style={{ marginBottom: 16 }}>
+          Archived on {new Date(initialDriver.archived_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.
+          {' '}This driver can&apos;t sign in any more. Their shifts, earnings and stats stay in your reports.
+          {canDelete ? ' Restore them at the bottom of this page.' : ''}
+        </div>
+      )}
 
       {/* ── Stats Row ── */}
       <div className={styles.statsRow}>
@@ -534,17 +595,17 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
         </div>
         <div className={styles.sectionBody}>
           <div className={styles.fieldGrid}>
-            <EditableField label="Full Name" value={driver.full_name} fieldName="full_name" onSave={handleSave} />
+            <EditableField label="Full Name" value={driver.full_name} fieldName="full_name" onSave={handleSave} readOnly={!canEdit} />
             <EditableField label="Email" value={driver.users?.email} fieldName="email" onSave={async () => false} readOnly placeholder="Linked to account" />
-            <EditableField label="Phone" value={driver.phone} fieldName="phone" type="tel" onSave={handleSave} />
-            <EditableField label="Address" value={driver.address} fieldName="address" onSave={handleSave} />
+            <EditableField label="Phone" value={driver.phone} fieldName="phone" type="tel" onSave={handleSave} readOnly={!canEdit} />
+            <EditableField label="Address" value={driver.address} fieldName="address" onSave={handleSave} readOnly={!canEdit} />
             <EditableField
               label="Status"
               value={driver.status}
               fieldName="status"
               type="select"
               options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }]}
-              onSave={handleSave}
+              onSave={handleSave} readOnly={!canEdit}
             />
             <EditableField
               label="Employment Type"
@@ -557,7 +618,7 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
                 { value: 'part_time', label: 'Part Time' },
                 { value: 'terminated', label: 'Terminated' },
               ]}
-              onSave={handleSave}
+              onSave={handleSave} readOnly={!canEdit}
             />
           </div>
         </div>
@@ -571,12 +632,12 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
         </div>
         <div className={styles.sectionBody}>
           <div className={styles.fieldGrid}>
-            <EditableField label="ID Card Number" value={driver.id_card_number} fieldName="id_card_number" onSave={handleSave} />
-            <EditableField label="ID Card Expiry" value={driver.id_card_expiry_date} fieldName="id_card_expiry_date" type="date" onSave={handleSave} expiryDate={driver.id_card_expiry_date} />
-            <EditableField label="Driving License Number" value={driver.driving_license_number} fieldName="driving_license_number" onSave={handleSave} />
-            <EditableField label="License Expiry" value={driver.driving_license_expiry_date} fieldName="driving_license_expiry_date" type="date" onSave={handleSave} expiryDate={driver.driving_license_expiry_date} />
-            <EditableField label="Police Conduct Expiry" value={driver.police_conduct_expiry_date} fieldName="police_conduct_expiry_date" type="date" onSave={handleSave} expiryDate={driver.police_conduct_expiry_date} />
-            <EditableField label="TAG License Expiry" value={driver.tag_license_expiry_date} fieldName="tag_license_expiry_date" type="date" onSave={handleSave} expiryDate={driver.tag_license_expiry_date} />
+            <EditableField label="ID Card Number" value={driver.id_card_number} fieldName="id_card_number" onSave={handleSave} readOnly={!canEdit} />
+            <EditableField label="ID Card Expiry" value={driver.id_card_expiry_date} fieldName="id_card_expiry_date" type="date" onSave={handleSave} readOnly={!canEdit} expiryDate={driver.id_card_expiry_date} />
+            <EditableField label="Driving License Number" value={driver.driving_license_number} fieldName="driving_license_number" onSave={handleSave} readOnly={!canEdit} />
+            <EditableField label="License Expiry" value={driver.driving_license_expiry_date} fieldName="driving_license_expiry_date" type="date" onSave={handleSave} readOnly={!canEdit} expiryDate={driver.driving_license_expiry_date} />
+            <EditableField label="Police Conduct Expiry" value={driver.police_conduct_expiry_date} fieldName="police_conduct_expiry_date" type="date" onSave={handleSave} readOnly={!canEdit} expiryDate={driver.police_conduct_expiry_date} />
+            <EditableField label="TAG License Expiry" value={driver.tag_license_expiry_date} fieldName="tag_license_expiry_date" type="date" onSave={handleSave} readOnly={!canEdit} expiryDate={driver.tag_license_expiry_date} />
           </div>
         </div>
       </div>
@@ -677,7 +738,7 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
                       {vehicleLabelById.get(vid) || vid}
                     </Link>
                   </div>
-                  {isAdmin && (
+                  {canEdit && (
                     <button type="button" className={styles.vehicleRemoveBtn} onClick={() => removeVehicle(vid)} title="Remove">✕</button>
                   )}
                 </div>
@@ -686,7 +747,7 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
           ) : (
             <p className={styles.emptyState}>No vehicles assigned</p>
           )}
-          {isAdmin && (
+          {canEdit && (
             <>
               <div className={styles.vehicleAddRow}>
                 <select value={vehicleToAddId} onChange={e => setVehicleToAddId(e.target.value)} className={styles.vehicleSelect}>
@@ -755,12 +816,56 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
             value={driver.notes}
             fieldName="notes"
             type="textarea"
-            onSave={handleSave}
+            onSave={handleSave} readOnly={!canEdit}
             placeholder="Click to add notes..."
             className={styles.fieldFull}
           />
         </div>
       </div>
+
+      {/* ── Driver app login (none yet — e.g. imported from Bolt) ── */}
+      {isAdmin && !driver.user_id && !initialDriver.archived_at && (
+        <div className={styles.section}>
+          <div className={styles.sectionHeader}>
+            <div className={`${styles.sectionIcon} ${styles.sectionIconGreen}`}><FleetIcon name="phone" size={16} /></div>
+            <h3 className={styles.sectionTitle}>Invite to the Driver App</h3>
+          </div>
+          <div className={styles.sectionBody}>
+            {invitePending ? (
+              <p className={styles.passwordHint}>
+                {invitePending} already has a Rovora account, so we’ve sent them an invitation to join your fleet. Their login is
+                linked to this driver as soon as they accept.
+              </p>
+            ) : (
+              <>
+                <p className={styles.passwordHint}>
+                  This driver doesn’t have a login yet, so they can’t use the driver app. Send an invite and they’ll get an email to
+                  set their password — their shifts, roster and earnings will be waiting for them.
+                </p>
+                <div className={styles.passwordGrid}>
+                  <input
+                    type="email"
+                    placeholder="Driver’s email address"
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                    className={styles.passwordInput}
+                    autoComplete="off"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleInvite}
+                    disabled={inviting || !inviteEmail.trim()}
+                    className="btn btn-primary"
+                    style={{ alignSelf: 'flex-start', fontSize: 13, padding: '8px 20px' }}
+                  >
+                    {inviting ? 'Sending…' : 'Send invite'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ── Staff Access ── */}
       {isAdmin && driver.user_id && (
@@ -833,8 +938,31 @@ export default function DriverProfile({ driver: initialDriver, vehicles, documen
         </div>
       )}
 
+      {/* ── Archive / restore ── */}
+      {canDelete && (
+        <div className={styles.section}>
+          <div className={styles.sectionHeader}>
+            <div className={`${styles.sectionIcon} ${styles.sectionIconGray}`}><FleetIcon name="archive" size={16} /></div>
+            <h3 className={styles.sectionTitle}>{initialDriver.archived_at ? 'Restore Driver' : 'Archive Driver'}</h3>
+          </div>
+          <div className={styles.sectionBody}>
+            <p className={styles.passwordHint}>
+              {initialDriver.archived_at
+                ? 'Put this driver back on your active list and give them their access back.'
+                : `Driver left? Archive them: ${driver.user_id ? 'they can no longer sign in, but ' : ''}their earnings, shifts and stats stay on your dashboard.`}
+            </p>
+            <ArchiveDriverButton
+              driverId={driver.id}
+              driverName={driver.full_name}
+              archived={!!initialDriver.archived_at}
+              hasLogin={!!driver.user_id}
+            />
+          </div>
+        </div>
+      )}
+
       {/* ── Remove Driver ── */}
-      {isAdmin && (
+      {canDelete && (
         <div className={styles.section}>
           <div className={styles.sectionHeader}>
             <div className={`${styles.sectionIcon} ${styles.sectionIconRed}`}><FleetIcon name="trash" size={16} /></div>

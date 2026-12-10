@@ -9,8 +9,17 @@ import {
   subscriptionPeriodEnd,
   syncExtraVehicleBillingSafe,
 } from '@/lib/billing/vehicle-billing';
+import { isGpsTrackerItem, syncGpsTrackerBillingSafe } from '@/lib/billing/gps-billing';
 import { recordSubscriptionBilling } from '@/lib/billing/subscription-mirror';
 import { formatEuro, formatLongDate } from '@/lib/email/renewal';
+import {
+  recordCancelled,
+  recordCheckoutAbandoned,
+  recordInvoiceFailed,
+  recordInvoicePaid,
+  recordSubscribed,
+  recordSubscriptionUpdate,
+} from '@/lib/billing/billing-events';
 
 // Stripe needs the Node runtime (crypto) and the raw, unbuffered request body.
 export const runtime = 'nodejs';
@@ -30,6 +39,13 @@ export const dynamic = 'force-dynamic';
  *                                    interval / pending cancellation / amount
  *                                    (renewals arrive here too)
  *   customer.subscription.deleted  → mark the fleet cancelled (locks dashboard)
+ *   invoice.paid                   → history only: a renewal (or a recovered payment)
+ *   invoice.payment_failed         → history only: a declined charge
+ *   checkout.session.expired       → history only: payment page left unpaid
+ *
+ * Each one is also written to the billing_events history (lib/billing/
+ * billing-events.ts) for Admin Console → Analytics. In the Stripe dashboard the
+ * webhook endpoint must be subscribed to all six event types above.
  *
  * Yearly renewal reminders are sent by the daily billing-renewals cron, not
  * from a Stripe event (lib/billing/renewal-reminder).
@@ -69,10 +85,30 @@ export async function POST(request: Request) {
       }
       case 'customer.subscription.updated': {
         await handleSubscriptionChange(event.data.object as Stripe.Subscription, false);
+        await ledger('plan change / cancellation request', () => recordSubscriptionUpdate(event));
         break;
       }
       case 'customer.subscription.deleted': {
-        await handleSubscriptionChange(event.data.object as Stripe.Subscription, true);
+        const sub = event.data.object as Stripe.Subscription;
+        await handleSubscriptionChange(sub, true);
+        await ledger('cancellation', () => recordCancelled(sub));
+        break;
+      }
+      // History only (Admin Console → Analytics → Revenue): nothing about the
+      // fleet's access changes here — subscription.updated mirrors the status.
+      case 'invoice.paid': {
+        const inv = event.data.object as Stripe.Invoice;
+        await ledger('renewal', () => recordInvoicePaid(inv));
+        break;
+      }
+      case 'invoice.payment_failed': {
+        const inv = event.data.object as Stripe.Invoice;
+        await ledger('failed payment', () => recordInvoiceFailed(inv, stripe));
+        break;
+      }
+      case 'checkout.session.expired': {
+        const session = event.data.object as Stripe.Checkout.Session;
+        if (session.mode === 'subscription') await ledger('abandoned checkout', () => recordCheckoutAbandoned(session));
         break;
       }
       default:
@@ -129,10 +165,19 @@ async function planKeyForPrice(price: Stripe.Price | undefined | null): Promise<
   return null;
 }
 
-/** The plan behind a subscription — its base item, never the extra-vehicles add-on. */
+/** The plan behind a subscription — its base item, never an add-on (extra vehicles, GPS trackers). */
 function planKeyForSubscription(sub: Stripe.Subscription): Promise<string | null> {
-  const base = sub.items.data.find((it) => !isExtraVehicleItem(it)) ?? sub.items.data[0];
+  const base = sub.items.data.find((it) => !isExtraVehicleItem(it) && !isGpsTrackerItem(it)) ?? sub.items.data[0];
   return planKeyForPrice(base?.price);
+}
+
+/** The history ledger must never fail a webhook: Stripe would retry and re-apply the event. */
+async function ledger(what: string, run: () => Promise<void>): Promise<void> {
+  try {
+    await run();
+  } catch (err) {
+    console.error(`stripe webhook: billing history (${what}) not recorded:`, err);
+  }
 }
 
 function periodEndIso(sub: Stripe.Subscription): string | null {
@@ -206,8 +251,15 @@ async function handleCheckoutCompleted(stripe: Stripe, session: Stripe.Checkout.
   // separate from activation.
   if (sub) await recordSubscriptionBilling(orgId, sub);
 
-  // Cars added while they were on the payment page.
+  // Cars / GPS trackers added while they were on the payment page.
   await syncExtraVehicleBillingSafe(orgId);
+  await syncGpsTrackerBillingSafe(orgId);
+
+  // History: a new paying fleet, and the device the payment page was opened on.
+  if (sub) {
+    const paid = sub;
+    await ledger('new subscription', () => recordSubscribed(paid, { orgId, device: session.metadata?.device ?? null }));
+  }
 
   // Best-effort confirmation email — never let a mail failure fail the webhook
   // (that would make Stripe retry and re-activate).
@@ -312,6 +364,9 @@ async function handleSubscriptionChange(sub: Stripe.Subscription, deleted: boole
     await recordSubscriptionBilling(row.id, sub);
     // A plan switch (e.g. in the Stripe portal) changes the per-car price.
     // Idempotent, so the update our own sync triggers settles immediately.
-    if (!deleted && sub.status !== 'canceled') await syncExtraVehicleBillingSafe(row.id);
+    if (!deleted && sub.status !== 'canceled') {
+      await syncExtraVehicleBillingSafe(row.id);
+      await syncGpsTrackerBillingSafe(row.id);
+    }
   }
 }

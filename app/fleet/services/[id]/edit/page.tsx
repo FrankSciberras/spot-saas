@@ -6,6 +6,7 @@ import FleetShell from '@/components/fleet/FleetShell';
 import FleetBackLink from '@/components/fleet/FleetBackLink';
 import ServiceForm from '@/components/admin/ServiceForm';
 import styles from '@/components/admin/AdminForms.module.css';
+import { requirePermission } from '@/lib/permissions';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -13,8 +14,9 @@ interface PageProps {
 
 export default async function EditServicePage({ params }: PageProps) {
   const { id } = await params;
-  const user = await requireRole(['admin']);
+  const user = await requireRole(['admin', 'staff']);
   await requireModule(user.organization_id, 'maintenance');
+  await requirePermission(user, 'services', 'edit');
   const supabase = await createClient();
 
   // Get the service
@@ -38,10 +40,12 @@ export default async function EditServicePage({ params }: PageProps) {
 
   return (
     <FleetShell user={user} title="Edit Service">
-      <FleetBackLink href={`/fleet/services/${id}`} label="Back to service" />
       <div className={styles.pageHeader}>
         <div className={styles.pageTitleMain}>
-          <h2>Edit Service</h2>
+          <div className="fleetTitleRow">
+            <FleetBackLink href={`/fleet/services/${id}`} label="Back to service" />
+            <h2>Edit Service</h2>
+          </div>
           <span className={styles.subtitle}>
             Update service record details
           </span>

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import styles from './NotificationManager.module.css';
+import { useFleetSetting } from '@/components/fleet/FleetSettingsProvider';
 
 interface NotificationRule {
   id: string;
@@ -36,6 +37,10 @@ interface NotificationManagerProps {
   initialRules: NotificationRule[];
   initialLogs: NotificationLog[];
   drivers: Driver[];
+  /** Admin → Permissions → Notify (admins always). Create = send + add rules. */
+  canCreate?: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
 }
 
 const TRIGGER_TYPES = [
@@ -76,8 +81,14 @@ const ACTION_PAGES = [
 export default function NotificationManager({ 
   initialRules, 
   initialLogs,
-  drivers
+  drivers,
+  canCreate = true,
+  canEdit = true,
+  canDelete = true,
 }: NotificationManagerProps) {
+  // What a rule uses when it doesn't set its own days / distance (Settings).
+  const fleetExpiryDays = useFleetSetting('documents.expiry_warning_days');
+  const fleetServiceKm = useFleetSetting('maintenance.service_due_km');
   const [activeTab, setActiveTab] = useState<'rules' | 'send' | 'history'>('rules');
   const [rules, setRules] = useState(initialRules);
   const [logs] = useState(initialLogs);
@@ -293,12 +304,14 @@ export default function NotificationManager({
         >
           Automated Rules
         </button>
-        <button 
-          className={`${styles.tab} ${activeTab === 'send' ? styles.active : ''}`}
-          onClick={() => setActiveTab('send')}
-        >
-          Send Notification
-        </button>
+        {canCreate && (
+          <button 
+            className={`${styles.tab} ${activeTab === 'send' ? styles.active : ''}`}
+            onClick={() => setActiveTab('send')}
+          >
+            Send Notification
+          </button>
+        )}
         <button 
           className={`${styles.tab} ${activeTab === 'history' ? styles.active : ''}`}
           onClick={() => setActiveTab('history')}
@@ -312,9 +325,11 @@ export default function NotificationManager({
         <div className={styles.section}>
           <div className={styles.sectionHeader}>
             <h3>Automated Notification Rules</h3>
-            <button className="btn btn-primary" onClick={() => openEditModal()}>
-              + Add Rule
-            </button>
+            {canCreate && (
+              <button className="btn btn-primary" onClick={() => openEditModal()}>
+                + Add Rule
+              </button>
+            )}
           </div>
 
           <div className={styles.rulesList}>
@@ -332,22 +347,27 @@ export default function NotificationManager({
                       <input 
                         type="checkbox" 
                         checked={rule.is_active}
+                        disabled={!canEdit}
                         onChange={() => toggleRuleActive(rule)}
                       />
                       <span className={styles.toggleSlider}></span>
                     </label>
-                    <button 
-                      className={styles.editBtn}
-                      onClick={() => openEditModal(rule)}
-                    >
-                      Edit
-                    </button>
-                    <button 
-                      className={styles.deleteBtn}
-                      onClick={() => deleteRule(rule.id)}
-                    >
-                      Delete
-                    </button>
+                    {canEdit && (
+                      <button 
+                        className={styles.editBtn}
+                        onClick={() => openEditModal(rule)}
+                      >
+                        Edit
+                      </button>
+                    )}
+                    {canDelete && (
+                      <button 
+                        className={styles.deleteBtn}
+                        onClick={() => deleteRule(rule.id)}
+                      >
+                        Delete
+                      </button>
+                    )}
                   </div>
                 </div>
                 <div className={styles.ruleDetails}>
@@ -616,7 +636,7 @@ export default function NotificationManager({
                   <label>Days Before Expiry</label>
                   <input
                     type="number"
-                    value={(ruleForm.trigger_config.days_before as number) || 30}
+                    value={(ruleForm.trigger_config.days_before as number) || fleetExpiryDays}
                     onChange={e => setRuleForm({ 
                       ...ruleForm, 
                       trigger_config: { ...ruleForm.trigger_config, days_before: parseInt(e.target.value) }
@@ -632,7 +652,7 @@ export default function NotificationManager({
                     <label>KM Threshold</label>
                     <input
                       type="number"
-                      value={(ruleForm.trigger_config.km_threshold as number) || 2000}
+                      value={(ruleForm.trigger_config.km_threshold as number) || fleetServiceKm}
                       onChange={e => setRuleForm({
                         ...ruleForm,
                         trigger_config: { ...ruleForm.trigger_config, km_threshold: parseInt(e.target.value) }

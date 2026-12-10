@@ -16,11 +16,12 @@ export const metadata = marketingMetadata({
   ],
 });
 
-const LAST_UPDATED = '28 October 2026';
+const LAST_UPDATED = '24 November 2026';
 
 export default function PrivacyPage() {
   return (
     <LegalLayout
+      path="/privacy"
       eyebrow="Legal · Privacy"
       title="Privacy policy: how we handle fleet and driver data"
       lede="Rovora is fleet-management software for taxi and cab operators. This policy explains what personal data we handle, why, how long we keep it, and the rights you have over it."
@@ -97,7 +98,7 @@ export default function PrivacyPage() {
                   <tbody>
                     <tr>
                       <td>Account &amp; identity</td>
-                      <td>Name, email address, password (stored only as a salted hash), role and fleet membership. If you choose “Sign in with Google”, Google shares your name, email address and profile picture with us instead of a password — we never see your Google password or anything else in your Google account</td>
+                      <td>Name, email address, password (stored only as a salted hash), role and fleet membership, and — while you are creating your account — which set-up step you have reached. If you choose “Sign in with Google”, Google shares your name, email address and profile picture with us instead of a password — we never see your Google password or anything else in your Google account</td>
                       <td>To create accounts, authenticate users and control access</td>
                     </tr>
                     <tr>
@@ -147,7 +148,7 @@ export default function PrivacyPage() {
                     </tr>
                     <tr>
                       <td>Website analytics</td>
-                      <td>On our public website only: the pages you view, how you arrived (the referring site, or the campaign tag on the link you followed), your approximate country (from your device&rsquo;s time zone, or from our network provider when it supplies one), device type, browser and language, time spent on each page and how far you scrolled, and clicks on key links such as &ldquo;Start free trial&rdquo;. If you sign up or send us a message, the channel that brought you (for example &ldquo;Google search&rdquo;) is recorded against that signup or enquiry. See <a href="#cookies">Cookies and website analytics</a></td>
+                      <td>On our public website only: the pages you view, how you arrived (the referring site, or the campaign tag on the link you followed), your approximate country (from your device&rsquo;s time zone, or from our network provider when it supplies one), device type, browser and language, time spent on each page and how far you scrolled, where on a page you click or tap (to build heatmaps of the page &mdash; the position and the button or link, never anything you type), clicks on key links such as &ldquo;Start free trial&rdquo;, and which steps of the sign-up form you complete or get an error on (never what you type). If you sign up or send us a message, the channel that brought you (for example &ldquo;Google search&rdquo;) is recorded against that signup or enquiry. See <a href="#cookies">Cookies and website analytics</a></td>
                       <td>To understand how people find and use our website, and which of our marketing works</td>
                     </tr>
                     <tr>
@@ -279,10 +280,14 @@ export default function PrivacyPage() {
                   <strong>Stripe</strong> — subscription billing and card payment processing.
                 </li>
                 <li>
-                  <strong>OpenAI</strong> — powers the assistant on our public website. Only the messages
-                  you type into that chat and the page you are on are sent to it; no fleet, driver or
-                  location data ever is. OpenAI does not use data sent through its API to train its
-                  models.
+                  <strong>OpenAI</strong> — powers the assistant on our public website and Rovora AI, the
+                  assistant inside the dashboard. For the website assistant, only the messages you type
+                  into that chat and the page you are on are sent. For Rovora AI — only for fleets that
+                  have it switched on, and only when someone asks it a question — the question and the
+                  fleet records needed to answer it are sent: for example driver names, vehicle plates,
+                  dates, shift hours and amounts. ID card and licence numbers, contact details, photos
+                  and GPS locations are never sent. Rovora AI conversations are kept for 90 days. OpenAI
+                  does not use data sent through its API to train its models.
                 </li>
                 <li>
                   <strong>Resend</strong> — delivery of transactional and notification emails.
@@ -340,7 +345,7 @@ export default function PrivacyPage() {
                 </li>
                 <li>
                   <strong>Website analytics</strong> — visit records are deleted automatically after 25
-                  months. The anonymous daily identifier described under{' '}
+                  months, and click positions used for heatmaps after 13 months. The anonymous daily identifier described under{' '}
                   <a href="#cookies">Cookies and website analytics</a> cannot be linked from one day to
                   the next.
                 </li>
@@ -473,6 +478,11 @@ export default function PrivacyPage() {
                       <td><code>rovora-theme</code>, chat history (browser storage)</td>
                       <td>Your light/dark choice, and the website chat conversation so it survives a page reload</td>
                       <td>Until you clear them</td>
+                    </tr>
+                    <tr>
+                      <td><code>rv_popups</code>, <code>rv_popups_visit</code> (browser storage)</td>
+                      <td>Which website pop-ups you&rsquo;ve already seen, so the same one doesn&rsquo;t keep coming back. Never sent to us</td>
+                      <td>Until you clear it</td>
                     </tr>
                   </tbody>
                 </table>

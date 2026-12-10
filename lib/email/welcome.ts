@@ -8,6 +8,7 @@ import { appName, emailBlocks, renderBrandedEmail, sendEmail } from '@/lib/email
 import { appUrl } from '@/lib/urls';
 import { TRIAL_DAYS } from '@/lib/billing/plans';
 import { trialFirstPhrase } from '@/lib/billing/trial-offer';
+import { DEFAULT_FLEET_NAME } from '@/lib/onboarding';
 
 export interface WelcomeEmailInput {
   to: string;
@@ -89,16 +90,20 @@ export function buildWelcomeEmail(input: WelcomeEmailInput): { subject: string; 
     emailBlocks.sectionTitle('Guides & resources') +
     emailBlocks.linkList(guides);
 
-  const heading = `Welcome to ${name} — ${input.fleetName} is ready`;
+  // Skipped naming at sign-up: don't headline the placeholder name.
+  const unnamed = input.fleetName === DEFAULT_FLEET_NAME;
+  const heading = unnamed ? `Welcome to ${name} — your fleet is ready` : `Welcome to ${name} — ${input.fleetName} is ready`;
   const body =
-    `Your fleet "${input.fleetName}" has been created and you're its admin. ` +
+    (unnamed
+      ? `Your fleet has been created and you're its admin. We've called it "${DEFAULT_FLEET_NAME}" for now — give it your own name any time in Settings → General. `
+      : `Your fleet "${input.fleetName}" has been created and you're its admin. `) +
     `${name} brings drivers, vehicles, pay, bookkeeping and tracking into one place, so you can stop juggling spreadsheets and group chats.\n\n` +
     `Here's the quickest way to get value in your first week:`;
 
   const html = renderBrandedEmail({
     heading,
     greeting: first ? `Hi ${first},` : 'Hi there,',
-    preheader: `${input.fleetName} is set up. Here's how to get going in your first week.`,
+    preheader: `${unnamed ? 'Your fleet' : input.fleetName} is set up. Here's how to get going in your first week.`,
     body,
     sectionsHtml,
     actionUrl: url('/fleet'),

@@ -1,7 +1,8 @@
 import { Suspense } from 'react';
 import { requireRole } from '@/lib/auth/session';
 import { derivePeriodBounds, parseDate, toISODate } from '@/lib/utils/bookkeepingPeriods';
-import { createClient } from '@/lib/supabase/server';
+import { createAdminClient, createClient } from '@/lib/supabase/server';
+import { getFleetSettings } from '@/lib/settings/server';
 import FleetShell from '@/components/fleet/FleetShell';
 import InviteBanner from '@/components/shared/InviteBanner';
 import FleetDashboard, {
@@ -9,35 +10,147 @@ import FleetDashboard, {
   type RecentShift,
 } from '@/components/fleet/FleetDashboard';
 import FleetDashboardSkeleton from '@/components/fleet/FleetDashboardSkeleton';
+import { loadBoltConnection } from '@/lib/bolt/sync';
+import { loadImportPanel, type ImportPanelData } from '@/lib/bolt/import-panel';
+import { can } from '@/lib/permissions';
+import AccessDeniedNotice, { deniedArea } from '@/components/shared/AccessDeniedNotice';
+import { DEFAULT_FLEET_NAME } from '@/lib/onboarding';
+import { getLiveTrackingSettings } from '@/lib/tracking/live-tracking';
+import { loadActivity } from '@/lib/tracking/activity';
+import { loadLivePositions, loadOpenShifts } from '@/lib/tracking/live-snapshot';
+import { loadVehicleGps } from '@/lib/gps/live-map';
+import type { LiveFleetInit } from '@/components/fleet/useLiveFleet';
 
 type FleetUser = Awaited<ReturnType<typeof requireRole>>;
 
 /**
  * Fleet Dashboard — overview of drivers, vehicles, shifts, finances and
- * expiring documents, rendered in the standalone Rovora Fleet design.
+ * expiring documents, plus a live snippet of who's out on the road right now,
+ * rendered in the standalone Rovora Fleet design.
  *
  * The shell (sidebar + topbar) renders immediately; the data-heavy dashboard
  * body streams in behind a Suspense boundary, showing a skeleton meanwhile.
  */
-export default async function FleetDashboardPage() {
+export default async function FleetDashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ setup?: string; denied?: string }>;
+}) {
   const user = await requireRole(['admin', 'staff']);
   const isAdmin = user.role === 'admin';
+  const sp = await searchParams;
+  // ?setup=bolt — a fleet that just signed up and said it works with Bolt
+  // (see /thank-you/welcome): open the Bolt import pop-up over the dashboard.
+  const openBoltSetup = sp.setup === 'bolt';
+  // ?denied=<area> — a page sent this person back (Admin → Permissions).
+  const denied = deniedArea(sp.denied);
+
+  // Staff whose fleet hid the dashboard: no stats, just where to go. (Not a
+  // redirect — this is everyone's home page, so that would loop.)
+  if (!(await can(user, 'dashboard', 'view'))) {
+    return (
+      <FleetShell user={user} title="Home">
+        {denied && <AccessDeniedNotice denied={denied} />}
+        <div className="card" style={{ padding: 24, maxWidth: 560 }}>
+          <h1 style={{ margin: '0 0 8px', fontSize: 20, fontWeight: 600 }}>Welcome back{user.full_name ? `, ${user.full_name.split(' ')[0]}` : ''}</h1>
+          <p style={{ margin: 0, color: 'var(--text-2)', lineHeight: 1.55 }}>
+            Your fleet admin hasn’t opened the dashboard to your role. Use the menu to get to the pages you work in.
+          </p>
+        </div>
+      </FleetShell>
+    );
+  }
 
   return (
     <FleetShell user={user} title="Dashboard">
+      {denied && <AccessDeniedNotice denied={denied} />}
       <Suspense fallback={null}>
         <InviteBanner userId={user.id} />
       </Suspense>
       <Suspense fallback={<FleetDashboardSkeleton isAdmin={isAdmin} />}>
-        <DashboardContent user={user} isAdmin={isAdmin} />
+        <DashboardContent user={user} isAdmin={isAdmin} openBoltSetup={openBoltSetup} />
       </Suspense>
     </FleetShell>
   );
 }
 
+/**
+ * For an EMPTY fleet: should the getting-started card lead with "import from
+ * Bolt"? Yes unless the fleet said at sign-up that it doesn't use Bolt.
+ * 'finish' once Bolt is connected but the drivers & cars aren't in yet — then
+ * the import panel's data comes too, for the pop-up that does the import on
+ * the dashboard itself.
+ * Service-role reads: bolt_connections has no browser access at all.
+ */
+async function boltImportOffer(
+  organizationId: string,
+): Promise<{ stage: 'offer' | 'finish' | null; panel: ImportPanelData | null }> {
+  const admin = createAdminClient();
+  const [orgRes, conn] = await Promise.all([
+    admin.from('organizations').select('ride_platforms').eq('id', organizationId).maybeSingle(),
+    loadBoltConnection(admin, organizationId),
+  ]);
+  if (conn) return { stage: 'finish', panel: await loadImportPanel(admin, organizationId, conn) };
+  // Before the migration adds the column the read errors — treat as "not answered".
+  const platforms = orgRes.error ? null : ((orgRes.data as { ride_platforms: string[] | null } | null)?.ride_platforms ?? null);
+  if (platforms && platforms.length > 0 && !platforms.includes('bolt')) return { stage: null, panel: null };
+  return { stage: 'offer', panel: null };
+}
+
+/**
+ * The Live now card's first picture: who's on shift, phone positions, car
+ * trackers and recent alerts. The card keeps it current in the browser.
+ * Positions, cars and alerts only when the Live Tracking module is on; Bolt's
+ * "online now" only for admins (the endpoint behind it is admin-only).
+ */
+async function loadLiveInit(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  isAdmin: boolean,
+): Promise<LiveFleetInit> {
+  const admin = createAdminClient();
+  const settings = await getLiveTrackingSettings(orgId);
+  const tracking = settings.moduleEnabled;
+  const [onShift, positions, gps, activity, bolt] = await Promise.all([
+    loadOpenShifts(supabase, orgId),
+    tracking ? loadLivePositions(supabase, orgId) : Promise.resolve([]),
+    tracking ? loadVehicleGps(supabase, admin, orgId) : Promise.resolve({ connected: false, vehicles: [], hideOffShift: true }),
+    tracking ? loadActivity(supabase, orgId) : Promise.resolve([]),
+    // Service-role count: bolt_connections has no browser access at all.
+    isAdmin
+      ? admin.from('bolt_connections').select('organization_id', { count: 'exact', head: true }).eq('organization_id', orgId)
+      : Promise.resolve({ count: 0, error: null }),
+  ]);
+  return {
+    orgId,
+    serverNow: Date.now(),
+    tracking,
+    expectSharing: settings.active,
+    gpsConnected: gps.connected,
+    gpsHideOffShift: gps.hideOffShift,
+    boltConnected: !bolt.error && (bolt.count ?? 0) > 0,
+    onShift: onShift ?? [],
+    positions: positions ?? [],
+    trackers: gps.vehicles,
+    activity,
+  };
+}
+
 /** Server component that performs every dashboard query, then renders. */
-async function DashboardContent({ user, isAdmin }: { user: FleetUser; isAdmin: boolean }) {
+async function DashboardContent({
+  user,
+  isAdmin,
+  openBoltSetup,
+}: {
+  user: FleetUser;
+  isAdmin: boolean;
+  openBoltSetup: boolean;
+}) {
   const supabase = await createClient();
+  // Started now, awaited last: runs alongside the queries below. (The no-op
+  // catch only stops it being "unhandled" if something before the await throws.)
+  const livePromise = loadLiveInit(supabase, user.organization_id, isAdmin);
+  livePromise.catch(() => {});
 
   // Onboarding signals (admin only): whether pay is configured (any preset) and
   // whether a first settlement exists. `head + count` keeps these near-free.
@@ -80,17 +193,22 @@ async function DashboardContent({ user, isAdmin }: { user: FleetUser; isAdmin: b
     };
   });
 
-  // Expiring / expired documents within 30 days
+  // Expiring / expired documents within the fleet's warning window
+  // (Settings → Documents; 30 days unless changed).
+  const warnDays = (await getFleetSettings(user.organization_id))['documents.expiry_warning_days'];
   const now = new Date();
-  const thirtyDaysFromNow = new Date();
-  thirtyDaysFromNow.setDate(thirtyDaysFromNow.getDate() + 30);
-  const expiryDate = thirtyDaysFromNow.toISOString().split('T')[0];
+  const warnUntil = new Date();
+  warnUntil.setDate(warnUntil.getDate() + warnDays);
+  const expiryDate = warnUntil.toISOString().split('T')[0];
 
   const [{ data: expiringDriverRows }, { data: expiringVehicleRows }] = await Promise.all([
     supabase
       .from('drivers')
       .select('id, full_name, id_card_expiry_date, police_conduct_expiry_date, driving_license_expiry_date')
       .eq('organization_id', user.organization_id)
+      // Same as the reminder emails: only drivers still on the road (this also
+      // leaves out archived drivers, who are always inactive).
+      .eq('status', 'active')
       .or(`id_card_expiry_date.lte.${expiryDate},police_conduct_expiry_date.lte.${expiryDate},driving_license_expiry_date.lte.${expiryDate}`)
       .limit(20),
     supabase
@@ -103,6 +221,7 @@ async function DashboardContent({ user, isAdmin }: { user: FleetUser; isAdmin: b
 
   const daysUntil = (dateStr: string) => Math.ceil((new Date(dateStr).getTime() - now.getTime()) / 86_400_000);
 
+  // Admins go straight to the edit page to renew; staff can't edit, so they open the record.
   const expiringDocs: ExpiringDoc[] = [];
   for (const d of expiringDriverRows || []) {
     const items: [string, string | null][] = [
@@ -111,8 +230,8 @@ async function DashboardContent({ user, isAdmin }: { user: FleetUser; isAdmin: b
       ['Driving License', d.driving_license_expiry_date],
     ];
     for (const [doc, date] of items) {
-      if (date && new Date(date) <= thirtyDaysFromNow) {
-        expiringDocs.push({ kind: 'driver', subject: d.full_name, doc, expires: date, daysLeft: daysUntil(date), href: `/fleet/drivers/${d.id}/edit` });
+      if (date && new Date(date) <= warnUntil) {
+        expiringDocs.push({ kind: 'driver', subject: d.full_name, doc, expires: date, daysLeft: daysUntil(date), href: isAdmin ? `/fleet/drivers/${d.id}/edit` : `/fleet/drivers/${d.id}` });
       }
     }
   }
@@ -123,8 +242,8 @@ async function DashboardContent({ user, isAdmin }: { user: FleetUser; isAdmin: b
       ['Road License', v.road_license_expiry_date],
     ];
     for (const [doc, date] of items) {
-      if (date && new Date(date) <= thirtyDaysFromNow) {
-        expiringDocs.push({ kind: 'vehicle', subject, doc, expires: date, daysLeft: daysUntil(date), href: `/fleet/vehicles/${v.id}/edit` });
+      if (date && new Date(date) <= warnUntil) {
+        expiringDocs.push({ kind: 'vehicle', subject, doc, expires: date, daysLeft: daysUntil(date), href: isAdmin ? `/fleet/vehicles/${v.id}/edit` : `/fleet/vehicles/${v.id}` });
       }
     }
   }
@@ -208,12 +327,22 @@ async function DashboardContent({ user, isAdmin }: { user: FleetUser; isAdmin: b
 
   const userName = user.full_name?.split(' ')[0] || 'there';
 
+  const bolt =
+    isAdmin && totalDrivers === 0 && totalVehicles === 0
+      ? await boltImportOffer(user.organization_id)
+      : { stage: null, panel: null };
+
+  const live = await livePromise;
+
   const onboarding = isAdmin
     ? {
         hasDrivers: totalDrivers > 0,
         hasVehicles: totalVehicles > 0,
         hasPay: (presetProbe.count ?? 0) > 0,
         hasSettlement: (settlementProbe.count ?? 0) > 0,
+        // Skipped naming at sign-up and still "Default Fleet" → a "Give your fleet a name" step.
+        hasName: user.organization_name !== DEFAULT_FLEET_NAME,
+        boltImport: bolt.stage,
       }
     : undefined;
 
@@ -236,6 +365,9 @@ async function DashboardContent({ user, isAdmin }: { user: FleetUser; isAdmin: b
       expiringDocs={topExpiringDocs}
       recentShifts={recentShifts}
       onboarding={onboarding}
+      boltImportPanel={bolt.panel}
+      openBoltSetup={openBoltSetup}
+      live={live}
     />
   );
 }

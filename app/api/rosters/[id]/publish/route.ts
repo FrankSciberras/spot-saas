@@ -6,6 +6,7 @@ import { sendPushNotification } from '@/lib/notifications/push';
 import { sendEmailNotification } from '@/lib/notifications/email';
 import { orgAdminStaffUsers } from '@/lib/notifications/recipients';
 import { appUrl } from '@/lib/urls';
+import { permissionDenied } from '@/lib/permissions';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -27,6 +28,9 @@ export async function POST(request: Request, { params }: RouteParams) {
   if (!isAdminOrStaff(session)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
+  // Publishing counts as editing the roster (Admin → Permissions).
+  const denied = await permissionDenied(session, 'rosters', 'edit');
+  if (denied) return denied;
 
   const adminClient = createAdminClient();
   const actor = await getAuditActor(session.id);

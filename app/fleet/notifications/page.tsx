@@ -1,28 +1,53 @@
 import { Suspense } from 'react';
 import { requireRole } from '@/lib/auth/session';
 import { requireModule } from '@/lib/modules/guard';
-import { createClient } from '@/lib/supabase/server';
+import { createClient, createAdminClient } from '@/lib/supabase/server';
 import { attachReadState } from '@/lib/notifications/reads';
 import FleetShell from '@/components/fleet/FleetShell';
 import FleetPageSkeleton from '@/components/fleet/FleetPageSkeleton';
 import NotificationManager from '@/components/admin/NotificationManager';
 import RunRulesButton from './RunRulesButton';
 import styles from './notifications.module.css';
+import { can, requirePermission } from '@/lib/permissions';
 
 export default async function NotificationsPage() {
-  const user = await requireRole(['admin']);
+  // Admins, or staff whose fleet opened Notify to them (Admin → Permissions).
+  const user = await requireRole(['admin', 'staff']);
   await requireModule(user.organization_id, 'reminders');
+  await requirePermission(user, 'notifications', 'view');
+  const [canCreate, canEdit, canDelete] = await Promise.all([
+    can(user, 'notifications', 'create'),
+    can(user, 'notifications', 'edit'),
+    can(user, 'notifications', 'delete'),
+  ]);
   return (
     <FleetShell user={user} title="Notifications">
       <Suspense fallback={<FleetPageSkeleton variant="list" />}>
-        <NotificationsContent orgId={user.organization_id} userId={user.id} />
+        <NotificationsContent
+          orgId={user.organization_id}
+          userId={user.id}
+          isAdmin={user.role === 'admin'}
+          perms={{ canCreate, canEdit, canDelete }}
+        />
       </Suspense>
     </FleetShell>
   );
 }
 
-async function NotificationsContent({ orgId, userId }: { orgId: string; userId: string }) {
-  const supabase = await createClient();
+async function NotificationsContent({
+  orgId,
+  userId,
+  isAdmin,
+  perms,
+}: {
+  orgId: string;
+  userId: string;
+  isAdmin: boolean;
+  perms: { canCreate: boolean; canEdit: boolean; canDelete: boolean };
+}) {
+  // RLS shows these tables to admins; staff let in by Admin → Permissions read
+  // them with the service role. Every query below is scoped to the fleet.
+  const supabase = isAdmin ? await createClient() : createAdminClient();
 
   // Get notification rules
   const { data: rules } = await supabase
@@ -87,13 +112,16 @@ async function NotificationsContent({ orgId, userId }: { orgId: string; userId: 
             Manage automated notifications and send custom messages
           </p>
         </div>
-        <RunRulesButton />
+        {perms.canCreate && <RunRulesButton />}
       </div>
 
       <NotificationManager
         initialRules={rules || []}
         initialLogs={logs || []}
         drivers={drivers || []}
+        canCreate={perms.canCreate}
+        canEdit={perms.canEdit}
+        canDelete={perms.canDelete}
       />
     </div>
   );

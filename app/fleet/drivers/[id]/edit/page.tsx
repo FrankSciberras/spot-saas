@@ -7,6 +7,7 @@ import FleetBackLink from '@/components/fleet/FleetBackLink';
 import DriverInlineEdit from '@/components/admin/DriverInlineEdit';
 import DeleteDriverButton from '@/components/admin/DeleteDriverButton';
 import styles from '@/components/admin/AdminForms.module.css';
+import { requirePermission } from '@/lib/permissions';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -17,7 +18,8 @@ interface PageProps {
  */
 export default async function EditDriverPage({ params }: PageProps) {
   const { id } = await params;
-  const user = await requireRole(['admin']);
+  const user = await requireRole(['admin', 'staff']);
+  await requirePermission(user, 'drivers', 'edit');
   const supabase = await createClient();
 
   // Fetch the driver with relations
@@ -61,11 +63,13 @@ export default async function EditDriverPage({ params }: PageProps) {
 
   return (
     <FleetShell user={user} title={`Edit: ${driver.full_name}`}>
-      <FleetBackLink href={`/fleet/drivers/${id}`} label="Back to driver" />
       <div className={styles.pageHeader}>
         <div className={styles.pageTitle}>
           <div className={styles.pageTitleMain}>
-            <h2>{driver.full_name}</h2>
+            <div className="fleetTitleRow">
+              <FleetBackLink href={`/fleet/drivers/${id}`} label="Back to driver" />
+              <h2>{driver.full_name}</h2>
+            </div>
             <span className={styles.subtitle}>
               <span className="badge badge-info">Editing</span>
             </span>
@@ -84,6 +88,7 @@ export default async function EditDriverPage({ params }: PageProps) {
         vehicles={vehicles || []} 
         documents={documents || []}
         recentShifts={recentShifts || []}
+        isAdmin={user.role === 'admin'}
       />
     </FleetShell>
   );

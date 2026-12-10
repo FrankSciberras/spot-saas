@@ -5,8 +5,9 @@
 // subscription onto the fleet's organizations row:
 //   billing_interval      'month' | 'year'
 //   cancel_at_period_end  cancelled, but paid up until current_period_end
-//   billing_amount_cents  what each renewal charges at list price (plan + extra
-//                         vehicles, before promo discounts); null once ended
+//   billing_amount_cents  what each renewal charges at list price (plan, extra
+//                         vehicles and Rovora GPS trackers, before promo
+//                         discounts); null once ended
 //
 // Best-effort and kept apart from the plan/status write the webhook does, so
 // activating a paid plan never depends on it (e.g. before
@@ -17,7 +18,7 @@ import type Stripe from 'stripe';
 import { createAdminClient } from '@/lib/supabase/server';
 import { subscriptionInterval } from './vehicle-billing';
 
-/** Plan + extra vehicles, per billing interval, in cents (list price, before discounts). */
+/** Every line (plan + add-ons), per billing interval, in cents (list price, before discounts). */
 export function subscriptionAmountCents(sub: Stripe.Subscription): number {
   return sub.items.data.reduce((sum, it) => sum + (it.price.unit_amount ?? 0) * (it.quantity ?? 1), 0);
 }

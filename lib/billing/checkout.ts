@@ -28,6 +28,8 @@ import {
   subscriptionInterval,
   syncExtraVehicleBilling,
 } from './vehicle-billing';
+import { countHostedTrackers, ensureGpsTrackerPrice, isGpsTrackerItem } from './gps-billing';
+import { recordBillingEvent, requestDevice } from './billing-events';
 
 interface CheckoutOk {
   url: string;
@@ -321,16 +323,32 @@ export async function createPlanCheckoutSession(opts: {
   interval?: BillingInterval;
 }): Promise<CheckoutOk | CheckoutErr> {
   const { orgId, orgName = null, email = null, plan, interval = 'month' } = opts;
+  // Desktop / Mobile / Tablet — kept on the Stripe session so a payment page
+  // left unpaid can be broken down by device (Analytics → Friction).
+  const device = await requestDevice();
 
   // Any Stripe refusal (bad key, missing object, network) comes back as a
   // message on the billing page — an exception here used to take the whole
   // page down to the error screen.
+  let result: CheckoutOk | CheckoutErr;
   try {
-    return await startCheckout(orgId, orgName, email, plan, interval);
+    result = await startCheckout(orgId, orgName, email, plan, interval, device);
   } catch (e) {
     console.error(`checkout failed for org ${orgId}, plan ${plan.id} (${interval}):`, describe(e));
-    return { error: CHECKOUT_FAILED };
+    result = { error: CHECKOUT_FAILED };
   }
+  if ('error' in result) {
+    await recordBillingEvent({
+      key: `fail:${crypto.randomUUID()}`,
+      kind: 'checkout_failed',
+      at: new Date(),
+      organizationId: orgId,
+      planTo: plan.id,
+      reason: result.error,
+      device,
+    });
+  }
+  return result;
 }
 
 async function startCheckout(
@@ -338,7 +356,8 @@ async function startCheckout(
   orgName: string | null,
   email: string | null,
   plan: PlanDef,
-  interval: BillingInterval
+  interval: BillingInterval,
+  device: string | null
 ): Promise<CheckoutOk | CheckoutErr> {
   const stripe = getStripe();
 
@@ -371,6 +390,19 @@ async function startCheckout(
     }
     if (extraPrice) lineItems.push({ price: extraPrice, quantity: extra });
   }
+  // Trackers on Rovora's own GPS server are a third line, per tracker, on the
+  // same interval as the plan.
+  const trackers = await countHostedTrackers(orgId);
+  if (trackers > 0) {
+    const gpsPrice = await ensureGpsTrackerPrice(stripe, interval).catch((e) => {
+      console.error('GPS tracker price sync failed:', e);
+      return undefined;
+    });
+    if (gpsPrice === undefined) {
+      return { error: CHECKOUT_FAILED };
+    }
+    if (gpsPrice) lineItems.push({ price: gpsPrice, quantity: trackers });
+  }
 
   const session = await stripe.checkout.sessions.create({
     mode: 'subscription',
@@ -379,7 +411,7 @@ async function startCheckout(
     // Both the session and the resulting subscription carry the org + plan so
     // the webhook can map the payment back to the right fleet/tier.
     client_reference_id: orgId,
-    metadata: { organization_id: orgId, plan: plan.id, billing_interval: interval },
+    metadata: { organization_id: orgId, plan: plan.id, billing_interval: interval, ...(device ? { device } : {}) },
     subscription_data: {
       metadata: { organization_id: orgId, plan: plan.id, billing_interval: interval },
     },
@@ -449,7 +481,7 @@ async function changeExistingSubscription(
 
   const sub = await stripe.subscriptions.retrieve(subId).catch(() => null);
   if (!sub || !['active', 'trialing', 'past_due'].includes(sub.status)) return null;
-  const baseItem = sub.items.data.find((it) => !isExtraVehicleItem(it));
+  const baseItem = sub.items.data.find((it) => !isExtraVehicleItem(it) && !isGpsTrackerItem(it));
   if (!baseItem) return null;
 
   const currentInterval = subscriptionInterval(sub);
@@ -500,6 +532,24 @@ async function changeExistingSubscription(
     }
     if (extraPrice) {
       items.push(keep ? { id: keep.id, quantity } : { price: extraPrice, quantity });
+    }
+
+    // Rovora GPS trackers move to the new interval with the plan (Stripe bills
+    // every line on one interval). A yearly upgrade never lowers their count:
+    // trackers removed mid-year are paid up to renewal.
+    const gpsItems = sub.items.data.filter(isGpsTrackerItem);
+    const gpsPaid =
+      currentInterval === interval
+        ? Math.max(0, ...gpsItems.filter((it) => it.price.recurring?.interval === interval).map((it) => it.quantity ?? 0))
+        : 0;
+    const gpsWant = Math.max(await countHostedTrackers(orgId), gpsPaid);
+    const gpsPrice = gpsWant > 0 ? await ensureGpsTrackerPrice(stripe, interval) : null;
+    const gpsKeep = gpsPrice ? gpsItems.find((it) => it.price.id === gpsPrice) : undefined;
+    for (const it of gpsItems) {
+      if (it !== gpsKeep) items.push({ id: it.id, deleted: true });
+    }
+    if (gpsPrice) {
+      items.push(gpsKeep ? { id: gpsKeep.id, quantity: gpsWant } : { price: gpsPrice, quantity: gpsWant });
     }
 
     const updated = await stripe.subscriptions.update(subId, {

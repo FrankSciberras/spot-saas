@@ -4,6 +4,7 @@ import { getSession } from '@/lib/auth/session';
 import { checkCapacityToAdd } from '@/lib/billing/fleet-billing';
 import { syncExtraVehicleBillingSafe } from '@/lib/billing/vehicle-billing';
 import type { CreateVehicleInput } from '@/lib/types/database';
+import { permissionDenied, viewDenied } from '@/lib/permissions';
 
 /**
  * GET /api/vehicles - List all vehicles
@@ -17,6 +18,8 @@ export async function GET() {
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const denied = await viewDenied(session, 'vehicles');
+    if (denied) return denied;
 
     // Fetch vehicles
     const { data: vehicles, error } = await supabase
@@ -55,9 +58,9 @@ export async function POST(request: Request) {
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (session.role !== 'admin') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
+    // Admins, or staff allowed to add vehicles (Admin → Permissions). RLS lets staff insert.
+    const denied = await permissionDenied(session, 'vehicles', 'create');
+    if (denied) return denied;
 
     // Parse request body
     const body: CreateVehicleInput = await request.json();

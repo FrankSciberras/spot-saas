@@ -31,7 +31,7 @@ import { isStripeEnabled } from '@/lib/billing/stripe';
 import { createPlanCheckoutSession } from '@/lib/billing/checkout';
 import { sendWelcomeEmail } from '@/lib/email/welcome';
 import { recordConversion } from '@/lib/analytics/server';
-import { HEARD_ABOUT_OPTIONS } from '@/lib/analytics/constants';
+import { HEARD_ABOUT_OPTIONS, RIDE_PLATFORM_OPTIONS } from '@/lib/analytics/constants';
 
 /**
  * Switch the active organization. Validates the caller is actually a member of
@@ -70,7 +70,9 @@ export async function setActiveOrgAction(organizationId: string): Promise<{ erro
 
 /**
  * Self-serve onboarding: create a new fleet, make the caller its admin, and
- * optionally activate a paid plan in the same step. Backed by the
+ * optionally activate a paid plan in the same step. (The set-up screen always
+ * starts the free trial with every tool on; `plan` and `disabledModules` remain
+ * for callers that choose them up front.) Backed by the
  * create_organization_with_owner() SECURITY DEFINER RPC (the new fleet starts on
  * the free trial currently on offer); when `plan` is a paid tier we immediately move it onto that
  * tier via set_organization_plan() (a stub for Stripe — see lib/actions/billing).
@@ -82,6 +84,8 @@ export async function completeOnboardingAction(
   disabledModules: string[] = [],
   /** Optional "How did you hear about Rovora?" answer (HEARD_ABOUT_OPTIONS id). */
   heardAbout: string | null = null,
+  /** Optional "Which apps do your drivers work on?" answers (RIDE_PLATFORM_OPTIONS ids). */
+  ridePlatforms: string[] = [],
   /** Monthly or yearly billing for a paid `plan`. */
   billingInterval: BillingInterval = 'month'
 ): Promise<{ error: string } | { url: string } | void> {
@@ -106,6 +110,21 @@ export async function completeOnboardingAction(
 
   await setActiveOrgCookie(orgId as string);
 
+  // New fleets open on the light dashboard. Saved as this person's own theme
+  // choice (Settings → Preferences) rather than by changing the catalog
+  // default, so existing users who never picked a theme keep the dark one
+  // they're used to. ignoreDuplicates: someone who already chose a theme (in
+  // another fleet) keeps it.
+  const { error: themeErr } = await createAdminClient()
+    .from('user_preferences')
+    .upsert(
+      { user_id: user.id, key: 'appearance.theme', value: 'light', updated_at: new Date().toISOString() },
+      { onConflict: 'user_id,key', ignoreDuplicates: true },
+    );
+  if (themeErr) {
+    console.error('completeOnboardingAction (light theme) failed:', themeErr);
+  }
+
   // The RPC always starts a standard 30-day trial. Set it to whatever trial is
   // on offer right now (the admin-set length, or a running campaign's).
   const trialDays = await getCurrentTrialDays();
@@ -118,10 +137,29 @@ export async function completeOnboardingAction(
     console.error('completeOnboardingAction (trial length) failed:', trialErr);
   }
 
+  // Which ride-hailing apps they work with. Kept on the fleet so the app can
+  // lead with the right import (a Bolt fleet goes straight to the Bolt page).
+  const platforms = RIDE_PLATFORM_OPTIONS.map((o) => o.id).filter((id) =>
+    Array.isArray(ridePlatforms) ? ridePlatforms.includes(id) : false
+  );
+  if (platforms.length > 0) {
+    const { error: platformErr } = await createAdminClient()
+      .from('organizations')
+      .update({ ride_platforms: platforms })
+      .eq('id', orgId as string);
+    if (platformErr) {
+      console.error('completeOnboardingAction (ride platforms) failed:', platformErr);
+    }
+  }
+
   // Website analytics: the signup, credited to the visit that brought them in,
   // plus what they told us themselves.
   const heard = HEARD_ABOUT_OPTIONS.some((o) => o.id === heardAbout) ? heardAbout : null;
-  await recordConversion('Signup', { org_id: orgId as string, plan, heard }, '/onboarding');
+  await recordConversion(
+    'Signup',
+    { org_id: orgId as string, plan, heard, platforms: platforms.join(',') || null },
+    '/onboarding'
+  );
 
   // Persist the fleet's initial module choices from onboarding ("Choose your
   // tools"). We only store OFF overrides — anything left on inherits the catalog
@@ -205,6 +243,7 @@ export async function completeOnboardingAction(
   }
 
   revalidatePath('/', 'layout');
-  // Public stop first so Google Tag Manager can count the signup; it forwards to /fleet.
-  redirect('/thank-you/welcome');
+  // Public stop first so Google Tag Manager can count the signup; it forwards
+  // to /fleet — or, for a Bolt fleet, to the Bolt page to bring the fleet in.
+  redirect(platforms.includes('bolt') ? '/thank-you/welcome?next=bolt' : '/thank-you/welcome');
 }

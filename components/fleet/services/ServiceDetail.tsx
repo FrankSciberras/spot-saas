@@ -3,9 +3,9 @@
 import { type CSSProperties, type ReactNode } from 'react';
 import Link from 'next/link';
 import FleetIcon from '@/components/fleet/FleetIcon';
+import { useFleetSetting, useMoney } from '@/components/fleet/FleetSettingsProvider';
 import FleetBackLink from '@/components/fleet/FleetBackLink';
 import DeleteRecordButton from '@/components/fleet/DeleteRecordButton';
-import { fmtEUR } from '@/components/fleet/FleetCharts';
 
 export type SvcDetailStatus = 'scheduled' | 'completed' | 'overdue';
 
@@ -49,7 +49,10 @@ interface Props {
   service: ServiceDetailRecord;
   vehicle: ServiceDetailVehicle | null;
   siblings: SiblingService[];
-  isAdmin: boolean;
+  /** Admin → Permissions (admins always). */
+  canCreate: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
 }
 
 const STATUS_META: Record<SvcDetailStatus, { label: string; color: string; bg: string }> = {
@@ -126,7 +129,11 @@ function partsList(raw: string): string[] {
     .filter(Boolean);
 }
 
-export default function ServiceDetail({ service, vehicle, siblings, isAdmin }: Props) {
+export default function ServiceDetail({ service, vehicle, siblings, canCreate, canEdit, canDelete }: Props) {
+  // Amounts in the fleet's currency (Settings → General → Money).
+  const fmtEUR = useMoney();
+  // "Due soon" distance (Settings → Maintenance).
+  const dueSoonKm = useFleetSetting('maintenance.service_due_km');
   const cat = CAT_META[service.category] || CAT_META.scheduled;
 
   // Distance left before the next service falls due, measured against the
@@ -141,7 +148,7 @@ export default function ServiceDetail({ service, vehicle, siblings, isAdmin }: P
   if (kmRemaining !== null) {
     nextValue = `${Math.abs(kmRemaining).toLocaleString()} km`;
     nextSub = overdueByKm ? 'Overdue' : 'Remaining';
-    nextAccent = overdueByKm ? 'var(--neg)' : kmRemaining <= 2000 ? 'var(--warn)' : 'var(--accent)';
+    nextAccent = overdueByKm ? 'var(--neg)' : kmRemaining <= dueSoonKm ? 'var(--warn)' : 'var(--accent)';
   } else if (service.nextServiceDate) {
     nextValue = fmtShort(service.nextServiceDate);
     nextSub = 'Due by date';
@@ -157,7 +164,6 @@ export default function ServiceDetail({ service, vehicle, siblings, isAdmin }: P
 
   return (
     <>
-      <FleetBackLink href="/fleet/services" label="Back to services" />
       <div style={st.header} className="header-mobile-row">
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 13, color: 'var(--text-3)', marginBottom: 4 }}>
@@ -165,7 +171,10 @@ export default function ServiceDetail({ service, vehicle, siblings, isAdmin }: P
             {vehicle && <> / <span style={{ color: 'var(--text-2)' }}>{vehicle.plate}</span></>}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <h1 style={st.h1}>{service.typeLabel}</h1>
+            <div className="fleetTitleRow">
+              <FleetBackLink href="/fleet/services" label="Back to services" />
+              <h1 style={st.h1}>{service.typeLabel}</h1>
+            </div>
             <StatusPill status={service.status} />
           </div>
           <div style={{ fontSize: 12.5, color: 'var(--text-3)', marginTop: 5 }}>
@@ -174,11 +183,13 @@ export default function ServiceDetail({ service, vehicle, siblings, isAdmin }: P
           </div>
         </div>
         <div style={st.headerActions} className="full-mobile">
-          {isAdmin && (
+          {canEdit && (
+            <Link href={`/fleet/services/${service.id}/edit`} style={st.secondaryBtn} className="fleetHover">
+              <FleetIcon name="pencil" size={14} /> Edit
+            </Link>
+          )}
+          {canDelete && (
             <>
-              <Link href={`/fleet/services/${service.id}/edit`} style={st.secondaryBtn} className="fleetHover">
-                <FleetIcon name="pencil" size={14} /> Edit
-              </Link>
               <DeleteRecordButton
                 endpoint={`/api/services/${service.id}`}
                 redirectTo="/fleet/services"
@@ -315,8 +326,8 @@ export default function ServiceDetail({ service, vehicle, siblings, isAdmin }: P
                           fontSize: 11.5,
                           padding: '2px 8px',
                           borderRadius: 4,
-                          background: overdueByKm ? 'var(--neg-soft)' : kmRemaining !== null && kmRemaining <= 2000 ? 'var(--warn-soft)' : 'var(--bg-2)',
-                          color: overdueByKm ? 'var(--neg)' : kmRemaining !== null && kmRemaining <= 2000 ? 'var(--warn)' : 'var(--text-2)',
+                          background: overdueByKm ? 'var(--neg-soft)' : kmRemaining !== null && kmRemaining <= dueSoonKm ? 'var(--warn-soft)' : 'var(--bg-2)',
+                          color: overdueByKm ? 'var(--neg)' : kmRemaining !== null && kmRemaining <= dueSoonKm ? 'var(--warn)' : 'var(--text-2)',
                         }}
                       >
                         {kmRemaining === null
@@ -341,7 +352,7 @@ export default function ServiceDetail({ service, vehicle, siblings, isAdmin }: P
                     <span className="mono tnum" style={{ fontSize: 13, color: 'var(--text-1)' }}>{fmtDate(service.nextServiceDate)}</span>
                   </div>
                 )}
-                {vehicle && (
+                {vehicle && canCreate && (
                   <Link
                     href={`/fleet/services/new?vehicle=${vehicle.id}`}
                     style={{ ...st.secondaryBtn, marginTop: 14, width: '100%', justifyContent: 'center' }}

@@ -7,6 +7,7 @@ import { sendEmail, renderBrandedEmail, appName } from '@/lib/email';
 import { appUrl } from '@/lib/urls';
 import { createPendingInvite, sanitizeDriverDetails } from '@/lib/invites';
 import type { UserRole } from '@/lib/types/database';
+import { can } from '@/lib/permissions';
 
 /**
  * POST /api/members/invite
@@ -29,19 +30,31 @@ import type { UserRole } from '@/lib/types/database';
  * driver/staff record. Tenant isolation is preserved: a membership can only ever
  * be created in the admin's own active org.
  */
+/** True unless the request asks for staff or admin (the invite defaults to driver). */
+function isDriverInvite(body: { role?: unknown }): boolean {
+  return body?.role !== 'staff' && body?.role !== 'admin';
+}
+
 export async function POST(request: Request) {
   try {
     const session = await getSession();
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (session.role !== 'admin') {
+    // Staff whose fleet lets them add drivers (Admin → Permissions) may invite
+    // drivers; inviting staff or admins stays with admins.
+    const invitingDriver = isDriverInvite(await request.clone().json().catch(() => ({})));
+    if (session.role !== 'admin' && !(invitingDriver && (await can(session, 'drivers', 'create')))) {
       return NextResponse.json({ error: 'Only fleet admins can invite members' }, { status: 403 });
     }
 
     const body = await request.json();
     const email: string = (body.email || '').trim().toLowerCase();
     const fullName: string | null = body.full_name?.trim() || null;
+    // Optional: give an EXISTING driver record a login (a driver imported from
+    // Bolt, or added before they had an email) instead of creating a new one.
+    const linkDriverId: string | null =
+      typeof body.driver_id === 'string' && /^[0-9a-f-]{36}$/i.test(body.driver_id) ? body.driver_id : null;
     const role: UserRole = body.role === 'staff' || body.role === 'admin' ? body.role : 'driver';
 
     if (!email) {
@@ -51,7 +64,8 @@ export async function POST(request: Request) {
     // Plan cap for drivers, checked BEFORE the auth user, invite email and
     // membership exist — otherwise the follow-up POST /api/drivers would be
     // refused and leave a half-created member behind.
-    if (role === 'driver') {
+    // A driver being linked already counts toward the plan, so only a NEW one is checked.
+    if (role === 'driver' && !linkDriverId) {
       const capacity = await checkCapacityToAdd(session.organization_id, 'drivers');
       if (!capacity.ok) {
         return NextResponse.json(
@@ -66,6 +80,37 @@ export async function POST(request: Request) {
       process.env.SUPABASE_SERVICE_ROLE_KEY!,
       { auth: { autoRefreshToken: false, persistSession: false } }
     );
+
+    if (linkDriverId) {
+      if (role !== 'driver') {
+        return NextResponse.json({ error: 'Only a driver can be linked to a driver record.' }, { status: 400 });
+      }
+      const { data: target } = await admin
+        .from('drivers')
+        .select('id, user_id, archived_at')
+        .eq('id', linkDriverId)
+        .eq('organization_id', session.organization_id)
+        .maybeSingle();
+      if (!target) return NextResponse.json({ error: 'Driver not found.' }, { status: 404 });
+      if (target.user_id) return NextResponse.json({ error: 'This driver already has a login.' }, { status: 409 });
+      if (target.archived_at) {
+        return NextResponse.json({ error: 'Restore this driver before inviting them.' }, { status: 409 });
+      }
+    }
+
+    /** Point the existing driver record at this login. Only ever fills an empty slot. */
+    const linkDriver = async (uid: string): Promise<boolean> => {
+      if (!linkDriverId) return false;
+      const { data: linked, error: linkError } = await admin
+        .from('drivers')
+        .update({ user_id: uid })
+        .eq('id', linkDriverId)
+        .eq('organization_id', session.organization_id)
+        .is('user_id', null)
+        .select('id');
+      if (linkError) console.error('invite: linking the driver record failed:', linkError);
+      return !!linked?.length;
+    };
 
     // Tag the type explicitly so the callback sends invitees to set a password,
     // rather than relying on Supabase echoing `type` back in the URL fragment.
@@ -150,7 +195,14 @@ export async function POST(request: Request) {
           return NextResponse.json({ error: 'This person is already in your drivers list.' }, { status: 409 });
         }
         // A member without a driver profile (e.g. an owner who also drives):
-        // hand back their id so the caller creates the driver record.
+        // link the existing record if one was given, else hand back their id so
+        // the caller creates the driver record.
+        if (linkDriverId) {
+          if (!(await linkDriver(userId))) {
+            return NextResponse.json({ error: 'Could not link this driver. Please try again.' }, { status: 500 });
+          }
+          return NextResponse.json({ data: { userId, linked: true } }, { status: 200 });
+        }
         return NextResponse.json({ data: { userId } }, { status: 200 });
       }
 
@@ -167,7 +219,10 @@ export async function POST(request: Request) {
         email,
         fullName,
         role,
-        driverDetails: role === 'driver' ? sanitizeDriverDetails(body.driver_details) : {},
+        driverDetails:
+          role === 'driver'
+            ? { ...sanitizeDriverDetails(body.driver_details), ...(linkDriverId ? { link_driver_id: linkDriverId } : {}) }
+            : {},
         invitedBy: session.id,
       });
       if (!result.ok) {
@@ -240,6 +295,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Failed to add member to fleet' }, { status: 500 });
     }
 
+    // --- 3a. Give the existing driver record this login ----------------------
+    const linked = await linkDriver(userId);
+    if (linkDriverId && !linked) {
+      return NextResponse.json({ error: 'The invite was sent, but linking it to this driver failed. Please try again.' }, { status: 500 });
+    }
+
     // --- 4. Audit -------------------------------------------------------------
     const actor = await getAuditActor(session.id);
     await createAuditLogEntry({
@@ -252,7 +313,7 @@ export async function POST(request: Request) {
       details: { email, role, full_name: fullName },
     });
 
-    return NextResponse.json({ data: { userId } }, { status: 201 });
+    return NextResponse.json({ data: { userId, ...(linked ? { linked: true } : {}) } }, { status: 201 });
   } catch (err) {
     console.error('POST /api/members/invite error:', err);
     return NextResponse.json({ error: 'Failed to invite member' }, { status: 500 });

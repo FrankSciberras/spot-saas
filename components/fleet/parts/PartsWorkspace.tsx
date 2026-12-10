@@ -12,7 +12,6 @@
 import { type CSSProperties, type FormEvent, type ReactNode, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import FleetIcon from '@/components/fleet/FleetIcon';
-import { fmtEUR } from '@/components/fleet/FleetCharts';
 import {
   createPartAction,
   updatePartAction,
@@ -21,6 +20,7 @@ import {
   recordUsageAction,
   type PartInput,
 } from '@/lib/actions/parts';
+import { useMoney } from '@/components/fleet/FleetSettingsProvider';
 
 export interface PartRow {
   id: string;
@@ -103,13 +103,15 @@ function QtyPill({ part }: { part: PartRow }) {
   const color = zero ? 'var(--neg)' : low ? 'var(--warn)' : 'var(--text-2)';
   const bg = zero ? 'var(--neg-soft)' : low ? 'var(--warn-soft)' : 'var(--bg-2)';
   return (
-    <span className="mono tnum" style={{ fontSize: 12, padding: '2px 8px', borderRadius: 4, background: bg, color }}>
+    <span className="mono tnum" style={{ fontSize: 12, padding: '2px 8px', borderRadius: 4, background: bg, color, whiteSpace: 'nowrap' }}>
       {part.quantity} in stock
     </span>
   );
 }
 
 export default function PartsWorkspace({ parts, usage, vehicles, isAdmin }: Props) {
+  // Amounts in the fleet's currency (Settings → General → Money).
+  const fmtEUR = useMoney();
   const router = useRouter();
   const [filter, setFilter] = useState<'all' | 'low'>('all');
   const [search, setSearch] = useState('');
@@ -198,7 +200,7 @@ export default function PartsWorkspace({ parts, usage, vehicles, isAdmin }: Prop
           <CardHeader title="Stock list" subtitle={`${list.length} of ${parts.length} parts`} />
           <div style={{ borderTop: '1px solid var(--line-1)' }}>
             {list.map((p, i) => (
-              <div key={p.id} style={{ ...st.partRow, borderBottom: i < list.length - 1 ? '1px solid var(--line-1)' : 'none' }}>
+              <div key={p.id} className="fleetRowStack" style={{ ...st.partRow, borderBottom: i < list.length - 1 ? '1px solid var(--line-1)' : 'none' }}>
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, minWidth: 0, flex: 1 }}>
                   <div style={st.partIcon}><FleetIcon name="box" size={15} /></div>
                   <div style={{ minWidth: 0 }}>
@@ -211,14 +213,14 @@ export default function PartsWorkspace({ parts, usage, vehicles, isAdmin }: Prop
                     </div>
                   </div>
                 </div>
-                <div style={st.partRight}>
-                  <div style={{ textAlign: 'right' }}>
+                <div style={st.partRight} className="fleetRowStackEnd">
+                  <div style={{ textAlign: 'right' }} className="fleetRowStackMeta">
                     <div className="mono tnum" style={{ fontSize: 13, fontWeight: 500, color: p.unitCost != null ? 'var(--text-1)' : 'var(--text-3)' }}>
                       {p.unitCost != null ? fmtEUR(p.unitCost) : '—'}
                     </div>
                     <div style={{ marginTop: 3 }}><QtyPill part={p} /></div>
                   </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div style={{ display: 'flex', gap: 6 }} className="fleetRowBtns">
                     <button style={st.rowBtn} className="fleetHover" disabled={isPending || p.quantity === 0} title={p.quantity === 0 ? 'Out of stock' : 'Log usage'} onClick={() => { setError(''); setModal({ mode: 'use', part: p }); }}>Use</button>
                     <button style={st.rowBtn} className="fleetHover" disabled={isPending} title="Add stock" onClick={() => { setError(''); setModal({ mode: 'restock', part: p }); }}>+</button>
                     <button style={st.rowBtn} className="fleetHover" disabled={isPending} title="Edit part" onClick={() => { setError(''); setModal({ mode: 'edit', part: p }); }}>Edit</button>
@@ -310,6 +312,8 @@ function PartModal({
   onUse: (qty: number, vehicleId: string, notes: string) => void;
   onRestock: (qty: number) => void;
 }) {
+  // Amounts in the fleet's currency (Settings → General → Money).
+  const money = useMoney();
   const editing = modal.mode === 'edit' ? modal.part : null;
   const [form, setForm] = useState({
     name: editing?.name ?? '',
@@ -378,7 +382,7 @@ function PartModal({
             {field('Category', <input value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} style={st.input} placeholder="e.g. Filters" />)}
             {field('Quantity in stock', <input type="number" min={0} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} style={st.input} />)}
             {field('Low-stock alert at', <input type="number" min={0} value={form.min_quantity} onChange={(e) => setForm({ ...form, min_quantity: e.target.value })} style={st.input} />)}
-            {field('Unit cost (€)', <input type="number" min={0} step="0.01" value={form.unit_cost} onChange={(e) => setForm({ ...form, unit_cost: e.target.value })} style={st.input} placeholder="0.00" />)}
+            {field(`Unit cost (${money.symbol})`, <input type="number" min={0} step="0.01" value={form.unit_cost} onChange={(e) => setForm({ ...form, unit_cost: e.target.value })} style={st.input} placeholder="0.00" />)}
             {field('Supplier', <input value={form.supplier} onChange={(e) => setForm({ ...form, supplier: e.target.value })} style={st.input} />)}
             <div style={{ gridColumn: '1 / -1' }}>{field('Storage location', <input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} style={st.input} placeholder="Shelf, garage, van…" />)}</div>
             <div style={{ gridColumn: '1 / -1' }}>{field('Notes', <textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} style={{ ...st.input, minHeight: 56, resize: 'vertical' }} />)}</div>

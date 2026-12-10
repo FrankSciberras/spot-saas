@@ -108,8 +108,22 @@ export async function acceptInviteAction(inviteId: string): Promise<Result> {
       .eq('user_id', userId)
       .maybeSingle();
 
-    if (!existingDriver) {
-      const d = invite.driver_details ?? {};
+    // Invited from an existing driver record (e.g. imported from Bolt with no
+    // login): link that record rather than create a second one.
+    let linkedExisting = false;
+    const d = invite.driver_details ?? {};
+    if (!existingDriver && d.link_driver_id) {
+      const { data: linked } = await admin
+        .from('drivers')
+        .update({ user_id: userId })
+        .eq('id', d.link_driver_id)
+        .eq('organization_id', invite.organization_id)
+        .is('user_id', null)
+        .select('id');
+      linkedExisting = !!linked?.length;
+    }
+
+    if (!existingDriver && !linkedExisting) {
       const { data: profile } = await admin.from('users').select('full_name').eq('id', userId).maybeSingle();
       const { error: driverErr } = await admin.from('drivers').insert({
         organization_id: invite.organization_id,

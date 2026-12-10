@@ -7,8 +7,9 @@
 // period end the last one was sent for. Monthly plans get no reminder.
 //
 // The amount quoted is what the renewal will charge if nothing changes: the
-// plan at the price they're on now, plus the vehicles they run today at this
-// year's rate (removed vehicles come off at renewal — see ./vehicle-billing).
+// plan at the price they're on now, plus the vehicles and Rovora GPS trackers
+// they run today at this year's rates (removed ones come off at renewal — see
+// ./vehicle-billing and ./gps-billing).
 // =============================================================================
 
 import type Stripe from 'stripe';
@@ -20,10 +21,11 @@ import { annualPerVehiclePrice, getPlanDef } from './plans';
 import {
   countFleetVehicles,
   extraVehicleCount,
-  isExtraVehicleItem,
   subscriptionInterval,
   subscriptionPeriodEnd,
 } from './vehicle-billing';
+import { annualGpsTrackerPriceEur, countHostedTrackers } from './gps-billing';
+import { planItem } from './subscription-items';
 import { isCancelling } from './subscription-mirror';
 
 /** How long before a yearly renewal the reminder goes out. */
@@ -80,7 +82,7 @@ export async function sendYearlyRenewalReminder(
 
     const plan = getPlanDef(await getPlans(), org.plan as string);
     const periodEnd = subscriptionPeriodEnd(sub);
-    const base = sub.items.data.find((it) => !isExtraVehicleItem(it));
+    const base = planItem(sub);
     if (!plan || !periodEnd || base?.price.unit_amount == null) {
       console.warn('renewal reminder: missing plan, renewal date or price for', sub.id);
       return 'cannot_send';
@@ -94,13 +96,19 @@ export async function sendYearlyRenewalReminder(
       return 'cannot_send';
     }
 
-    // The plan renews at the price they're on; extra vehicles are set to the
-    // count they run on the renewal date, at this year's rate.
+    // The plan renews at the price they're on; extra vehicles and Rovora GPS
+    // trackers are set to the count they run on the renewal date, at this
+    // year's rates.
     const vehicles = await countFleetVehicles(orgId);
     const extraVehicles = extraVehicleCount(plan, vehicles);
     const perExtraVehicle = annualPerVehiclePrice(plan);
+    const perGpsTracker = annualGpsTrackerPriceEur();
+    const gpsTrackers = perGpsTracker ? await countHostedTrackers(orgId) : 0;
     const baseCents = base.price.unit_amount;
-    const totalCents = baseCents + extraVehicles * Math.round((perExtraVehicle ?? 0) * 100);
+    const totalCents =
+      baseCents +
+      extraVehicles * Math.round((perExtraVehicle ?? 0) * 100) +
+      gpsTrackers * Math.round((perGpsTracker ?? 0) * 100);
 
     const sent = await sendRenewalReminderEmail({
       to: email,
@@ -111,6 +119,8 @@ export async function sendYearlyRenewalReminder(
       basePrice: baseCents / 100,
       extraVehicles,
       perExtraVehicle,
+      gpsTrackers,
+      perGpsTracker,
       total: totalCents / 100,
     });
     return sent ? 'sent' : 'failed';

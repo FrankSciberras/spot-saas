@@ -14,6 +14,7 @@ import {
   type PlanDef,
 } from '@/lib/billing/plans';
 import { listFleetInvoices, hasBillingAccount } from '@/lib/billing/invoices';
+import { countHostedTrackers, gpsTrackerPriceFor } from '@/lib/billing/gps-billing';
 import ManageBillingButton from './ManageBillingButton';
 import styles from './fleetBilling.module.css';
 
@@ -92,11 +93,12 @@ function Meter({
 export default async function FleetBillingPage() {
   const user = await requireRole(['admin', 'staff']);
   const isAdmin = user.role === 'admin';
-  const [plans, billing, invoices, terms] = await Promise.all([
+  const [plans, billing, invoices, terms, gpsTrackers] = await Promise.all([
     getPlans(),
     getFleetBilling(user.organization_id),
     listFleetInvoices(user.organization_id),
     getBillingTerms(user.organization_id),
+    countHostedTrackers(user.organization_id),
   ]);
   const hasStripeCustomer = invoices.length > 0 || (await hasBillingAccount(user.organization_id));
 
@@ -128,20 +130,27 @@ export default async function FleetBillingPage() {
   const extraVehicles = (d?: PlanDef) =>
     perVehicle(d) != null ? Math.max(0, billing.vehicles - (d!.includedVehicles ?? 0)) : 0;
   const basePrice = (d: PlanDef) => (yearly ? (d.annualPriceAmount as number) : d.priceAmount);
+  // Rovora GPS trackers are billed per tracker on top of the plan, on the same
+  // interval (a year of trackers on yearly billing).
+  const gpsPrice = selfServe ? gpsTrackerPriceFor(yearly ? 'year' : 'month') : null;
+  const gpsTotal = gpsPrice && gpsTrackers > 0 ? gpsPrice * gpsTrackers : 0;
+  const gpsNote = gpsTotal
+    ? ` + ${gpsTrackers} Rovora GPS tracker${gpsTrackers === 1 ? '' : 's'} × ${euro(gpsPrice!)}`
+    : '';
   const total = selfServe
-    ? yearly
-      ? (annualPriceFor(currentDef!, billing.vehicles) as number)
-      : monthlyPriceFor(currentDef!, billing.vehicles)
+    ? (yearly
+        ? (annualPriceFor(currentDef!, billing.vehicles) as number)
+        : monthlyPriceFor(currentDef!, billing.vehicles)) + gpsTotal
     : 0;
   const priceLabel = billing.onTrial ? 'Free' : selfServe ? euro(total) : currentDef?.priceLabel ?? '—';
   const priceUnit = billing.onTrial ? 'for now' : selfServe ? unit : currentDef?.priceUnit ?? '';
   const trialYearly = recommendedDef ? annualPriceFor(recommendedDef, billing.vehicles) : null;
   const breakdown = selfServe
     ? extraVehicles(currentDef) > 0
-      ? `${euro(basePrice(currentDef!))} plan (${currentDef!.includedVehicles} vehicles included) + ${extraVehicles(currentDef)} extra vehicle${extraVehicles(currentDef) === 1 ? '' : 's'} × ${euro(perVehicle(currentDef)!)}`
+      ? `${euro(basePrice(currentDef!))} plan (${currentDef!.includedVehicles} vehicles included) + ${extraVehicles(currentDef)} extra vehicle${extraVehicles(currentDef) === 1 ? '' : 's'} × ${euro(perVehicle(currentDef)!)}${gpsNote}`
       : currentDef!.includedVehicles != null
-        ? `Includes ${currentDef!.includedVehicles} vehicles${perVehicle(currentDef) ? ` · ${euro(perVehicle(currentDef)!)} ${unit} per extra vehicle` : ''}`
-        : null
+        ? `Includes ${currentDef!.includedVehicles} vehicles${perVehicle(currentDef) ? ` · ${euro(perVehicle(currentDef)!)} ${unit} per extra vehicle` : ''}${gpsNote}`
+        : gpsNote ? `${euro(basePrice(currentDef!))} plan${gpsNote}` : null
     : billing.onTrial && recommendedDef && !recommendedDef.isCustom
       ? `On ${recommendedDef.name} your ${billing.vehicles} vehicle${billing.vehicles === 1 ? '' : 's'} would be ${euro(monthlyPriceFor(recommendedDef, billing.vehicles))} / mo${trialYearly != null ? `, or ${euro(trialYearly)} a year if you pay yearly` : ''}`
       : null;
@@ -269,8 +278,8 @@ export default async function FleetBillingPage() {
               />
               {yearly && (
                 <div style={{ marginTop: 14, fontSize: 12.5, lineHeight: 1.5, color: 'var(--text-3)' }}>
-                  On yearly billing, a vehicle you add is charged straight away for the rest of your year.
-                  Vehicles you remove come off at your renewal{periodEnd ? ` on ${periodEnd}` : ''}.
+                  On yearly billing, a vehicle{gpsTrackers > 0 ? ' or GPS tracker' : ''} you add is charged straight away for the rest of your year.
+                  {gpsTrackers > 0 ? 'Ones' : 'Vehicles'} you remove come off at your renewal{periodEnd ? ` on ${periodEnd}` : ''}.
                 </div>
               )}
               {billing.overLimit && recommendedDef && (

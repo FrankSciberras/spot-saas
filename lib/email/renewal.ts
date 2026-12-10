@@ -37,7 +37,11 @@ export interface RenewalReminderInput {
   extraVehicles: number;
   /** Yearly price per extra vehicle (EUR); null when the plan has none. */
   perExtraVehicle: number | null;
-  /** basePrice + extraVehicles × perExtraVehicle (EUR). */
+  /** Trackers on Rovora's own GPS server (billed per tracker). */
+  gpsTrackers?: number;
+  /** Yearly price per Rovora GPS tracker (EUR); null when not charged. */
+  perGpsTracker?: number | null;
+  /** basePrice + extraVehicles × perExtraVehicle + gpsTrackers × perGpsTracker (EUR). */
   total: number;
 }
 
@@ -46,16 +50,23 @@ export function buildRenewalReminderEmail(input: RenewalReminderInput): { subjec
   const date = formatLongDate(input.renewsOn);
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-  const breakdown =
-    input.extraVehicles > 0 && input.perExtraVehicle
-      ? `the ${input.planName} plan at ${formatEuro(input.basePrice)}, plus ${plural(input.extraVehicles, 'extra vehicle')} at ${formatEuro(input.perExtraVehicle)} each`
-      : `the ${input.planName} plan`;
+  const trackers = input.gpsTrackers && input.perGpsTracker ? input.gpsTrackers : 0;
+  const addOns: string[] = [];
+  if (input.extraVehicles > 0 && input.perExtraVehicle) {
+    addOns.push(`${plural(input.extraVehicles, 'extra vehicle')} at ${formatEuro(input.perExtraVehicle)} each`);
+  }
+  if (trackers > 0) {
+    addOns.push(`${plural(trackers, 'Rovora GPS tracker')} at ${formatEuro(input.perGpsTracker as number)} each`);
+  }
+  const breakdown = addOns.length
+    ? `the ${input.planName} plan at ${formatEuro(input.basePrice)}, plus ${addOns.join(' and ')}`
+    : `the ${input.planName} plan`;
 
   const heading = `Your ${input.planName} plan renews on ${date}`;
   const body =
     `Your yearly ${input.planName} plan renews automatically on ${date}.\n\n` +
     `Based on the ${plural(input.vehicles, 'vehicle')} you run today, the renewal comes to ${formatEuro(input.total)}: ${breakdown}. ` +
-    `If your vehicle count changes before then, the renewal follows the new count.\n\n` +
+    `If your vehicle${trackers > 0 ? ' or tracker' : ''} count changes before then, the renewal follows the new count.\n\n` +
     `You don't need to do anything to carry on. To change your plan or cancel, go to billing before ${date}.`;
   const billingUrl = `${appUrl()}/fleet/billing`;
   const greeting = input.fleetName ? `Hi ${input.fleetName} team,` : 'Hi there,';

@@ -5,6 +5,7 @@ import FleetShell from '@/components/fleet/FleetShell';
 import FleetBackLink from '@/components/fleet/FleetBackLink';
 import ServiceForm from '@/components/admin/ServiceForm';
 import styles from '@/components/admin/AdminForms.module.css';
+import { requirePermission } from '@/lib/permissions';
 
 interface PageProps {
   searchParams: Promise<{ vehicle?: string }>;
@@ -13,6 +14,7 @@ interface PageProps {
 export default async function NewServicePage({ searchParams }: PageProps) {
   const user = await requireRole(['admin', 'staff']);
   await requireModule(user.organization_id, 'maintenance');
+  await requirePermission(user, 'services', 'create');
   const supabase = await createClient();
   const { vehicle: preselectedVehicleId } = await searchParams;
 
@@ -35,13 +37,12 @@ export default async function NewServicePage({ searchParams }: PageProps) {
 
   return (
     <FleetShell user={user} title="Add Service">
-      <FleetBackLink
-        href={preselectedVehicleId ? `/fleet/vehicles/${preselectedVehicleId}` : '/fleet/services'}
-        label={preselectedVehicleId ? 'Back to vehicle' : 'Back to services'}
-      />
       <div className={styles.pageHeader}>
         <div className={styles.pageTitleMain}>
-          <h2>Add Service Record</h2>
+          <div className="fleetTitleRow">
+            <FleetBackLink href={preselectedVehicleId ? `/fleet/vehicles/${preselectedVehicleId}` : '/fleet/services'} label={preselectedVehicleId ? 'Back to vehicle' : 'Back to services'} />
+            <h2>Add Service Record</h2>
+          </div>
           <span className={styles.subtitle}>
             {preselectedVehicle
               ? `For ${preselectedVehicle.registration_number} - ${preselectedVehicle.make} ${preselectedVehicle.model}`

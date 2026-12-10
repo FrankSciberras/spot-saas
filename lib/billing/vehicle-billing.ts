@@ -24,6 +24,8 @@
 //     to exactly what the fleet runs, at today's price, with no proration — so
 //     the renewal invoice bills next year correctly. The billing-renewals cron
 //     job runs the sync for every yearly fleet inside that window.
+// Rovora GPS trackers (./gps-billing) follow the same yearly rules through
+// applyYearlyAddOn().
 // =============================================================================
 
 import type Stripe from 'stripe';
@@ -31,22 +33,22 @@ import { createAdminClient } from '@/lib/supabase/server';
 import { annualPerVehiclePrice, getPlanDef, type BillingInterval, type PlanDef } from './plans';
 import { getPlans } from './plans-data';
 import { getStripe, isStripeEnabled } from './stripe';
+import {
+  EXTRA_VEHICLE_PRODUCT_PREFIX as EXTRA_PRODUCT_PREFIX,
+  isExtraVehicleItem,
+  itemProductId,
+  planItem,
+} from './subscription-items';
+
+export { isExtraVehicleItem };
 
 const CURRENCY = 'eur';
-const EXTRA_PRODUCT_PREFIX = 'rovora_extra_vehicles_';
 /** Subscription states where the fleet is still being billed. */
 const BILLED_STATUSES = new Set(['active', 'trialing', 'past_due']);
 
-/** Is this subscription item the extra-vehicles add-on (not the base plan)? */
-export function isExtraVehicleItem(item: Stripe.SubscriptionItem): boolean {
-  const product = item.price.product;
-  const id = typeof product === 'string' ? product : product?.id;
-  return !!id && id.startsWith(EXTRA_PRODUCT_PREFIX);
-}
-
-/** How often a subscription bills, read from its base (plan) item. */
+/** How often a subscription bills, read from the plan's own line (never an add-on). */
 export function subscriptionInterval(sub: Stripe.Subscription): BillingInterval {
-  const base = sub.items.data.find((it) => !isExtraVehicleItem(it)) ?? sub.items.data[0];
+  const base = planItem(sub) ?? sub.items.data[0];
   return base?.price.recurring?.interval === 'year' ? 'year' : 'month';
 }
 
@@ -75,12 +77,6 @@ export const RENEWAL_WINDOW_MS = 36 * 60 * 60 * 1000;
 export function inRenewalWindow(sub: Stripe.Subscription, now = Date.now()): boolean {
   const end = subscriptionPeriodEnd(sub);
   return end != null && end * 1000 - now <= RENEWAL_WINDOW_MS;
-}
-
-/** The add-on product an extras item belongs to. */
-function itemProductId(item: Stripe.SubscriptionItem): string | null {
-  const product = item.price.product;
-  return (typeof product === 'string' ? product : product?.id) ?? null;
 }
 
 /** Vehicles the fleet pays extra for on this plan. */
@@ -247,9 +243,7 @@ async function reconcileYearlyExtraVehicleItem(
   vehicles: number,
   now: number
 ): Promise<void> {
-  const subId = sub.id;
   const want = extraVehicleCount(plan, vehicles);
-  const atRenewal = inRenewalWindow(sub, now);
   const priceId = want > 0 ? await ensureExtraVehiclePrice(stripe, plan, 'year') : null;
   const extras = sub.items.data.filter(isExtraVehicleItem);
 
@@ -268,19 +262,39 @@ async function reconcileYearlyExtraVehicleItem(
     }
   }
 
-  if (atRenewal) {
-    // Next year is billed for exactly what the fleet runs; nothing is credited
-    // or charged for the hours left in this one.
+  await applyYearlyAddOn(stripe, sub, keep, priceId, want, now);
+}
+
+/**
+ * The yearly rules for ONE add-on line (extra vehicles, Rovora GPS trackers),
+ * once any line of that add-on that doesn't belong has been removed:
+ *   mid-year        → only ever grow, invoicing the rest of the year now; fewer
+ *                     than paid for → leave it, they're paid up to renewal;
+ *   renewal window  → exactly `want` at `priceId`, with no proration, so the
+ *                     renewal bills next year for what the fleet runs.
+ * `keep` is the add-on's current line, if any; `priceId` its current yearly
+ * price, or null when nothing is owed.
+ */
+export async function applyYearlyAddOn(
+  stripe: Stripe,
+  sub: Stripe.Subscription,
+  keep: Stripe.SubscriptionItem | undefined,
+  priceId: string | null,
+  want: number,
+  now: number
+): Promise<void> {
+  if (inRenewalWindow(sub, now)) {
+    // Nothing is credited or charged for the hours left in this year.
     if (!keep) {
-      if (priceId) {
+      if (priceId && want > 0) {
         await stripe.subscriptionItems.create({
-          subscription: subId,
+          subscription: sub.id,
           price: priceId,
           quantity: want,
           proration_behavior: 'none',
         });
       }
-    } else if (!priceId) {
+    } else if (!priceId || want <= 0) {
       await stripe.subscriptionItems.del(keep.id, { proration_behavior: 'none' });
     } else if (keep.price.id !== priceId || keep.quantity !== want) {
       await stripe.subscriptionItems.update(keep.id, {
@@ -292,11 +306,10 @@ async function reconcileYearlyExtraVehicleItem(
     return;
   }
 
-  // Mid-year: only ever grow. Fewer vehicles than paid for → keep the item.
-  if (!priceId) return;
+  if (!priceId || want <= 0) return;
   if (!keep) {
     await stripe.subscriptionItems.create({
-      subscription: subId,
+      subscription: sub.id,
       price: priceId,
       quantity: want,
       proration_behavior: 'always_invoice',

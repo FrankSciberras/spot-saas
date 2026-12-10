@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getSession } from '@/lib/auth/session';
+import { can } from '@/lib/permissions';
 
 export interface SearchHit {
   id: string;
@@ -60,7 +61,13 @@ export async function GET(request: Request) {
 
     const hits: SearchHit[] = [];
 
-    for (const d of driversRes.data || []) {
+    // Only the areas this person may view (Admin → Permissions).
+    const [seeDrivers, seeVehicles] = await Promise.all([
+      can(session, 'drivers', 'view'),
+      can(session, 'vehicles', 'view'),
+    ]);
+
+    for (const d of seeDrivers ? driversRes.data || [] : []) {
       hits.push({
         id: d.id,
         kind: 'driver',
@@ -70,7 +77,7 @@ export async function GET(request: Request) {
       });
     }
 
-    for (const v of vehiclesRes.data || []) {
+    for (const v of seeVehicles ? vehiclesRes.data || [] : []) {
       hits.push({
         id: v.id,
         kind: 'vehicle',

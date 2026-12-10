@@ -11,6 +11,7 @@ import ServicesWorkspace, {
   type SpendMonth,
   type DueSoonVehicle,
 } from '@/components/fleet/services/ServicesWorkspace';
+import { can, requirePermission } from '@/lib/permissions';
 
 interface VehicleService {
   id: string;
@@ -64,16 +65,18 @@ function categoryFor(serviceType: string): SvcRecord['category'] {
 export default async function ServicesPage() {
   const user = await requireRole(['admin', 'staff']);
   await requireModule(user.organization_id, 'maintenance');
+  await requirePermission(user, 'services', 'view');
+  const canCreate = await can(user, 'services', 'create');
   return (
     <FleetShell user={user} title="Services">
       <Suspense fallback={<FleetPageSkeleton variant="list" stats={3} />}>
-        <ServicesContent orgId={user.organization_id} />
+        <ServicesContent orgId={user.organization_id} canCreate={canCreate} />
       </Suspense>
     </FleetShell>
   );
 }
 
-async function ServicesContent({ orgId }: { orgId: string }) {
+async function ServicesContent({ orgId, canCreate }: { orgId: string; canCreate: boolean }) {
   const supabase = await createClient();
 
   const { data: services } = await supabase
@@ -165,6 +168,7 @@ async function ServicesContent({ orgId }: { orgId: string }) {
       dueSoon={dueSoon}
       overdueCount={overdueCount}
       spendMonth={spendMonth}
+      canCreate={canCreate}
     />
   );
 }

@@ -1,12 +1,8 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { createClient, createAdminClient } from '@/lib/supabase/server';
 import { getSession, isAdminOrStaff } from '@/lib/auth/session';
-import {
-  attachReadState,
-  countUnread,
-  scopeToViewer,
-  type NotificationRowLike,
-} from '@/lib/notifications/reads';
+import { attachReadState, countUnread, scopeToViewer, type NotificationRowLike, isDismissed } from '@/lib/notifications/reads';
+import { permissionDenied } from '@/lib/permissions';
 
 /**
  * GET /api/notifications?limit=&unread=true
@@ -35,9 +31,9 @@ export async function GET(request: Request) {
     .maybeSingle();
   const driverId = driver?.id ?? null;
 
-  // Broadcast read state isn't a column we can filter on, so when only unread
-  // rows are wanted fetch a wider page and filter after resolving read state.
-  const fetchSize = unreadOnly ? Math.min(limit * 5, 300) : limit;
+  // Broadcast read state (and "deleted from my list") isn't a column we can
+  // filter on, so fetch a wider page and filter after resolving read state.
+  const fetchSize = unreadOnly ? Math.min(limit * 5, 300) : Math.min(limit * 3, 300);
 
   let query = supabase
     .from('notifications')
@@ -54,6 +50,8 @@ export async function GET(request: Request) {
   }
 
   let rows = await attachReadState(supabase, session.id, (data ?? []) as NotificationRowLike[]);
+  // Broadcasts this person deleted from their list stay hidden for them only.
+  rows = rows.filter((r) => !isDismissed(r));
   if (unreadOnly) rows = rows.filter((r) => !r.read_at);
   rows = rows.slice(0, limit);
 
@@ -70,7 +68,6 @@ export async function GET(request: Request) {
  * Create a new notification (admin/staff of the active fleet)
  */
 export async function POST(request: Request) {
-  const supabase = await createClient();
   const session = await getSession();
 
   if (!session) {
@@ -80,6 +77,11 @@ export async function POST(request: Request) {
   if (!isAdminOrStaff(session)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
+  // Sending counts as Notify → Create (Admin → Permissions). RLS only lets admins
+  // insert notifications, so staff use the service role — scoped to the fleet below.
+  const denied = await permissionDenied(session, 'notifications', 'create');
+  if (denied) return denied;
+  const supabase = session.role === 'admin' ? await createClient() : createAdminClient();
 
   const body = await request.json();
   const { title, body: notificationBody, type, driver_id, action_url, broadcast } = body;
