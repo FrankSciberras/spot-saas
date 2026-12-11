@@ -13,8 +13,6 @@
 --                                    12 × per_vehicle_price (no discount).
 --
 --   organizations.billing_interval      'month' | 'year', mirrored from Stripe.
---   organizations.cancel_at_period_end  set when the fleet cancelled but the
---                                       paid period hasn't ended yet.
 --   organizations.billing_amount_cents  what the subscription charges per
 --                                       interval (base + extra vehicles), so
 --                                       MRR = amount ÷ 12 on yearly plans.
@@ -22,6 +20,10 @@
 --                                       the period end the last yearly
 --                                       renewal reminder was emailed for, so
 --                                       the daily cron sends one per renewal.
+--
+-- A pending cancellation (paid up until the period ends) is
+-- organizations.subscription_cancel_at_period_end, from
+-- 20261210_card_up_front.sql — apply that one too.
 --
 -- Stripe prices are created by the app (lib/billing/checkout.ts) on the same
 -- products as the monthly ones, so nothing needs creating by hand in Stripe.
@@ -32,7 +34,6 @@ ALTER TABLE plans ADD COLUMN IF NOT EXISTS annual_price_amount      numeric;
 ALTER TABLE plans ADD COLUMN IF NOT EXISTS annual_per_vehicle_price numeric;
 
 ALTER TABLE organizations ADD COLUMN IF NOT EXISTS billing_interval     TEXT    NOT NULL DEFAULT 'month';
-ALTER TABLE organizations ADD COLUMN IF NOT EXISTS cancel_at_period_end BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE organizations ADD COLUMN IF NOT EXISTS billing_amount_cents INTEGER;
 ALTER TABLE organizations ADD COLUMN IF NOT EXISTS renewal_reminder_sent_for TIMESTAMPTZ;
 

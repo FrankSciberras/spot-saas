@@ -1142,8 +1142,10 @@ export interface Organization {
   current_period_end: string | null;
   /** How often the subscription bills, mirrored from Stripe. */
   billing_interval: 'month' | 'year';
-  /** Cancelled, but still paid up until current_period_end. */
-  cancel_at_period_end: boolean;
+  /** Cancelled, but still paid up (or free) until current_period_end — mirrored from Stripe. */
+  subscription_cancel_at_period_end: boolean;
+  /** Signed up while a card was required: the dashboard waits until a subscription exists. */
+  card_required: boolean;
   /** What the subscription charges per interval (base + extra vehicles), in cents. */
   billing_amount_cents: number | null;
   /** Period end the last yearly renewal reminder was emailed for. */

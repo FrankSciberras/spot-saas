@@ -470,3 +470,70 @@
     animation-duration: 0s;
   }
 }
+
+/* Card up front: which plan the free period runs on */
+.planOptions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.planOption {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #d4dbe8;
+  background: #fff;
+  color: #344054;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+
+.planOption:hover {
+  border-color: #1a8f5a;
+}
+
+.planOption[aria-checked='true'] {
+  border-color: #1a8f5a;
+  background: rgba(26, 143, 90, 0.08);
+  box-shadow: 0 0 0 1px #1a8f5a inset;
+}
+
+.planOption:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(26, 143, 90, 0.2);
+}
+
+.planOptionName {
+  font-size: 15px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.planOptionPrice {
+  font-size: 13.5px;
+  color: #475067;
+}
+
+.planOptionNote {
+  font-size: 12px;
+  color: #98a2b3;
+}
+
+.planOptionBadge {
+  position: absolute;
+  top: -9px;
+  right: 10px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #1a8f5a;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}

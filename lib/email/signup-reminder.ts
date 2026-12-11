@@ -46,7 +46,7 @@ export function buildSignupReminderEmail(input: SignupReminderInput): { subject:
       `You started creating a ${name} account but the email code was never entered — ` +
       `codes expire quickly, and they do sometimes land in spam.\n\n` +
       `Sign in with the email and password you chose and we'll send a fresh code straight away. ` +
-      `After that it's about a minute to your fleet dashboard: ${span} free, no card needed.`;
+      `After that it's about a minute to your fleet dashboard, with your first ${span} free.`;
     actionUrl = `${base}/login`;
     actionLabel = 'Sign in and get a new code';
     footnote =
@@ -57,7 +57,7 @@ export function buildSignupReminderEmail(input: SignupReminderInput): { subject:
       input.round === 1
         ? `Your ${name} account is ready — the only thing missing is your fleet. ` +
           `Give it a name and you're in your dashboard; vehicles, drivers and everything else can follow at your own pace.\n\n` +
-          `You get ${span} free with every feature switched on. No card, and nothing happens automatically when it ends.`
+          `You get ${span} free with every feature switched on, and you can cancel any time before it ends without paying anything.`
         : `A few days ago you created a ${name} account and stopped before setting up your fleet. ` +
           `If something put you off — the questions, the pricing, not enough time — just reply and tell us; a real person reads every reply.\n\n` +
           `If you'd rather see it first, we can walk you through it on a 15-minute call and set your fleet up with you. ` +
@@ -74,7 +74,7 @@ export function buildSignupReminderEmail(input: SignupReminderInput): { subject:
   const html = renderBrandedEmail({
     heading: subject,
     greeting: 'Hi there,',
-    preheader: input.stage === 'unverified' ? 'Sign in and we’ll send a fresh code.' : `One screen left — ${span} free, no card.`,
+    preheader: input.stage === 'unverified' ? 'Sign in and we’ll send a fresh code.' : `One screen left — ${span} free.`,
     body,
     actionUrl,
     actionLabel,

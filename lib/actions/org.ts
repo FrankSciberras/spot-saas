@@ -19,7 +19,7 @@ import { FLEET_MODULES } from '@/lib/modules/catalog';
 import { findOpenShift } from '@/lib/auth/open-shift';
 import type { Plan } from '@/lib/billing/plans';
 import { getPlans } from '@/lib/billing/plans-data';
-import { getCurrentTrialDays } from '@/lib/billing/trial-offer-data';
+import { getCurrentTrialDays, getTrialOffer } from '@/lib/billing/trial-offer-data';
 import {
   getPlanDef,
   hasStripeTarget,
@@ -29,6 +29,7 @@ import {
 } from '@/lib/billing/plans';
 import { isStripeEnabled } from '@/lib/billing/stripe';
 import { createPlanCheckoutSession } from '@/lib/billing/checkout';
+import { updateOrgBilling } from '@/lib/billing/subscription';
 import { sendWelcomeEmail } from '@/lib/email/welcome';
 import { recordConversion } from '@/lib/analytics/server';
 import { HEARD_ABOUT_OPTIONS, RIDE_PLATFORM_OPTIONS } from '@/lib/analytics/constants';
@@ -137,6 +138,16 @@ export async function completeOnboardingAction(
     console.error('completeOnboardingAction (trial length) failed:', trialErr);
   }
 
+  // Card up front (Admin → Trials, on by default): the fleet waits for a card
+  // before its dashboard opens. The free days then run as a Stripe trial —
+  // nothing charged until they end, nothing at all if cancelled before.
+  // Without Stripe configured (local dev) the old no-card sign-up applies.
+  const cardUpFront = (await getTrialOffer()).cardRequired && isStripeEnabled();
+  if (cardUpFront) {
+    const { error: cardErr } = await updateOrgBilling({ column: 'id', value: orgId as string }, { card_required: true });
+    if (cardErr) console.error('completeOnboardingAction (card required) failed:', cardErr);
+  }
+
   // Which ride-hailing apps they work with. Kept on the fleet so the app can
   // lead with the right import (a Bolt fleet goes straight to the Bolt page).
   const platforms = RIDE_PLATFORM_OPTIONS.map((o) => o.id).filter((id) =>
@@ -195,12 +206,18 @@ export async function completeOnboardingAction(
       to: user.email,
       fullName: profile?.full_name ?? (user.user_metadata?.full_name as string | undefined) ?? null,
       fleetName: trimmed,
-      onTrial: plan === 'trial',
+      onTrial: plan === 'trial' || cardUpFront,
       trialDays,
+      cardUpFront,
     });
   }
 
-  // Paid plan chosen during onboarding.
+  // Public stop first so Google Tag Manager can count the signup; it forwards
+  // to /fleet — or, for a Bolt fleet, to the Bolt page to bring the fleet in.
+  const welcomePath = platforms.includes('bolt') ? '/thank-you/welcome?next=bolt' : '/thank-you/welcome';
+
+  // Plan chosen during onboarding (with a card up front, that's the plan the
+  // free period runs on and the card is charged for once it ends).
   if (plan !== 'trial') {
     const plans = await getPlans();
     const planDef = getPlanDef(plans, plan);
@@ -218,13 +235,20 @@ export async function completeOnboardingAction(
         email: user.email ?? null,
         plan: planDef,
         interval,
+        // A card-up-front sign-up comes back through the same welcome stop.
+        freeSuccessPath: welcomePath,
       });
       if ('url' in result) {
         revalidatePath('/', 'layout');
         return { url: result.url };
       }
       // Checkout couldn't start — fall through and let them into the trial.
+      // With a card up front that would be a locked fleet whose only way in
+      // (the same checkout) is broken: let this one in without a card.
       console.error('completeOnboardingAction (checkout) failed:', result.error);
+      if (cardUpFront) {
+        await updateOrgBilling({ column: 'id', value: orgId as string }, { card_required: false });
+      }
     } else if (isStripeEnabled()) {
       // Stripe is live but this plan has no price/product connected yet. Never
       // activate a paid tier for free — the fleet simply stays on its trial and
@@ -243,7 +267,7 @@ export async function completeOnboardingAction(
   }
 
   revalidatePath('/', 'layout');
-  // Public stop first so Google Tag Manager can count the signup; it forwards
-  // to /fleet — or, for a Bolt fleet, to the Bolt page to bring the fleet in.
-  redirect(platforms.includes('bolt') ? '/thank-you/welcome?next=bolt' : '/thank-you/welcome');
+  // A card-up-front fleet that didn't reach checkout lands on /billing (via
+  // the fleet gate) to pick a plan and add its card there.
+  redirect(welcomePath);
 }

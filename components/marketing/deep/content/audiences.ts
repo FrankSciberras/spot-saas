@@ -168,7 +168,7 @@ export const FOR_BOLT_UBER: DeepContent = {
 
   cta: {
     title: 'Run next week’s settlement in Rovora.',
-    body: 'Get your {free} free, no card. Add your drivers this afternoon and settle your first week on Monday.',
+    body: 'Get your {free} free, cancel any time. Add your drivers this afternoon and settle your first week on Monday.',
   },
 };
 
@@ -247,7 +247,7 @@ export const FOR_SMALL: DeepContent = {
   steps: [
     {
       title: 'Name your fleet',
-      body: 'Sign-up is an email address and one screen. There is no card to enter and nothing to install.',
+      body: 'Sign-up takes a few minutes and there is nothing to install.',
     },
     {
       title: 'Add your cars',
@@ -333,7 +333,7 @@ export const FOR_SMALL: DeepContent = {
 
   cta: {
     title: 'Get it out of your head and onto one screen.',
-    body: 'Get your {free} free, no card. Add your first car in two minutes.',
+    body: 'Get your {free} free, cancel any time. Add your first car in two minutes.',
   },
 };
 
@@ -497,6 +497,6 @@ export const FOR_GROWING: DeepContent = {
 
   cta: {
     title: 'Hand over the jobs, keep the oversight.',
-    body: 'Get your {free} free, no card. Or book a walkthrough and we will set it up with your team.',
+    body: 'Get your {free} free, cancel any time. Or book a walkthrough and we will set it up with your team.',
   },
 };

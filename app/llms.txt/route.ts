@@ -49,7 +49,7 @@ Key facts:
 - What it replaces: spreadsheets, WhatsApp groups and paper logs for shifts, servicing, damage and driver pay.
 - Driver pay: weekly settlements that combine Uber, Bolt and cash earnings with commissions, fees, tips, adjustments and tax deductions into one payable figure per driver, exported as PDF.
 - Live tracking uses the drivers' phones — no GPS hardware to install.
-- ${trial.freeLabel}, no card required.${promo} Prices in EUR, excluding VAT, ${billedLine}; cancel anytime.
+- ${trial.cardRequired ? `${trial.freeLabel}. A card is added at sign-up but nothing is charged until the free period ends; cancel before then and nothing is charged at all.` : `${trial.freeLabel}, no card required.`}${promo} Prices in EUR, excluding VAT, ${billedLine}; cancel anytime.
 - Data: encrypted and EU-hosted, with GDPR data rights built in; operators can export their data at any time.
 - Company: Rovora, Victoria, Gozo, Malta (VAT MT29253436). Contact: hello@rovora.eu
 

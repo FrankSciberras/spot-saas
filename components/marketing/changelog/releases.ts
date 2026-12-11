@@ -35,13 +35,83 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-yearly-billing',
+    date: '2026-12-11',
+    dateHuman: 'December 2026',
+    title: 'Pay yearly and save 20% or more',
+    summary:
+      'Every self-serve plan can now be paid once a year instead of every month, at a lower price for the plan and for extra vehicles. Monthly billing works exactly as before.',
+    highlight: true,
+    items: [
+      {
+        tag: 'new',
+        area: 'Pricing',
+        text: 'A monthly / yearly switch on the pricing page and in Billing shows each plan’s yearly price, what it works out to per month and how much you save.',
+      },
+      {
+        tag: 'new',
+        area: 'Billing',
+        text: 'Already paying monthly? Switch to yearly from Billing. You pay for the year today, less credit for the unused part of your month.',
+      },
+      {
+        tag: 'new',
+        area: 'Billing',
+        text: 'On yearly billing, a vehicle you add is charged for the rest of your year straight away. Vehicles you remove come off at your renewal.',
+      },
+      {
+        tag: 'new',
+        area: 'Notifications',
+        text: 'An email two weeks before your yearly renewal says the date and what it will cost for the vehicles you run, so there are no surprises.',
+      },
+      {
+        tag: 'improved',
+        area: 'Billing',
+        text: 'Still in your free period? Switch between monthly and yearly for free. Your first payment is still taken when the free period ends.',
+      },
+    ],
+  },
+  {
+    id: '2026-12-free-period-card',
+    date: '2026-12-10',
+    dateHuman: 'December 2026',
+    title: 'Start free with your card on file, cancel any time before you pay',
+    summary:
+      'New fleets pick a plan and add a card when they sign up. Nothing is charged during the free period, and you can cancel from Billing any time before it ends without paying anything.',
+    items: [
+      {
+        tag: 'new',
+        area: 'Sign-up',
+        text: 'Signing up now asks which plan you want after your free period and takes you to a secure card page. You pay €0 today.',
+      },
+      {
+        tag: 'new',
+        area: 'Billing',
+        text: 'Billing and plan shows when your free period ends, what you’ll pay after it and which card will be charged.',
+      },
+      {
+        tag: 'new',
+        area: 'Billing',
+        text: 'A “Cancel before you’re charged” button on Billing and plan. Cancel any time before your free period ends and you pay nothing, and you can change your mind with “Keep my plan”.',
+      },
+      {
+        tag: 'new',
+        area: 'Notifications',
+        text: 'An email a few days before your first charge says how much it will be and how to cancel. The dashboard shows the same reminder in the last week.',
+      },
+      {
+        tag: 'improved',
+        area: 'Billing',
+        text: 'Choosing a plan while you still have free days keeps them. Your card is first charged when the free period ends, not straight away.',
+      },
+    ],
+  },
+  {
     id: '2026-12-live-now',
     date: '2026-12-02',
     dateHuman: 'December 2026',
     title: 'See what’s happening right now, from your dashboard',
     summary:
       'A new “Live now” card sits next to Earnings: a small live map of your drivers and cars, who’s on shift and what they’re doing, and anything that needs a look, without opening the Live Map.',
-    highlight: true,
     items: [
       {
         tag: 'new',

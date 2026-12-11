@@ -15,7 +15,9 @@ import {
 } from '@/lib/billing/plans';
 import { listFleetInvoices, hasBillingAccount } from '@/lib/billing/invoices';
 import { countHostedTrackers, gpsTrackerPriceFor } from '@/lib/billing/gps-billing';
+import { getCardOnFile } from '@/lib/billing/subscription';
 import ManageBillingButton from './ManageBillingButton';
+import CancelPlanButton from './CancelPlanButton';
 import styles from './fleetBilling.module.css';
 
 export const dynamic = 'force-dynamic';
@@ -101,6 +103,10 @@ export default async function FleetBillingPage() {
     countHostedTrackers(user.organization_id),
   ]);
   const hasStripeCustomer = invoices.length > 0 || (await hasBillingAccount(user.organization_id));
+  // Card free period (card on file, nothing charged yet) — and which card the
+  // first charge goes to, so it's never a surprise.
+  const freePeriod = !!billing.freeUntil;
+  const card = freePeriod && isAdmin ? await getCardOnFile(user.organization_id) : null;
 
   const currentDef = getPlanDef(plans, billing.plan); // undefined while on trial
   const recommendedDef = getPlanDef(plans, billing.requiredPlan);
@@ -109,6 +115,10 @@ export default async function FleetBillingPage() {
   const paused = billing.status === 'suspended' || billing.status === 'cancelled';
   const pill = paused
     ? { cls: styles.pillPaused, label: 'Paused' }
+    : billing.cancelling
+      ? { cls: styles.pillPaused, label: 'Cancelled' }
+    : freePeriod
+      ? { cls: styles.pillTrial, label: 'Free period' }
     : billing.onTrial
       ? { cls: styles.pillTrial, label: billing.trialExpired ? 'Free period ended' : 'Free' }
       : { cls: styles.pillActive, label: 'Active' };
@@ -143,8 +153,18 @@ export default async function FleetBillingPage() {
         ? (annualPriceFor(currentDef!, billing.vehicles) as number)
         : monthlyPriceFor(currentDef!, billing.vehicles)) + gpsTotal
     : 0;
-  const priceLabel = billing.onTrial ? 'Free' : selfServe ? euro(total) : currentDef?.priceLabel ?? '—';
-  const priceUnit = billing.onTrial ? 'for now' : selfServe ? unit : currentDef?.priceUnit ?? '';
+  // What the plan costs once paid, e.g. '€55 / mo' or '€336 / yr'.
+  const priceNow = selfServe ? `${euro(total)} ${unit}` : null;
+  const priceLabel = billing.onTrial || freePeriod
+    ? 'Free'
+    : selfServe
+      ? euro(total)
+      : currentDef?.priceLabel ?? '—';
+  const priceUnit = billing.onTrial
+    ? 'for now'
+    : freePeriod
+      ? `until ${fmtDate(billing.freeUntil)}`
+      : selfServe ? unit : currentDef?.priceUnit ?? '';
   const trialYearly = recommendedDef ? annualPriceFor(recommendedDef, billing.vehicles) : null;
   const breakdown = selfServe
     ? extraVehicles(currentDef) > 0
@@ -157,19 +177,24 @@ export default async function FleetBillingPage() {
       : null;
 
   const periodEnd = terms.periodEnd ? fmtDate(terms.periodEnd) : null;
-  const subline = billing.onTrial
+  const cardText = card ? ` on your ${card.brand} ending ${card.last4}` : '';
+  const subline = freePeriod
+    ? billing.cancelling
+      ? `Cancelled — you won’t be charged. Rovora stays open until ${fmtDate(billing.freeUntil)}.`
+      : `Then ${priceNow ?? 'your plan price'}${cardText} from ${fmtDate(billing.freeUntil)}. Cancel any time before then and you pay nothing.`
+    : billing.cancelling && !paused
+      ? `Cancelled — no more charges. Rovora stays open until ${periodEnd ?? 'the end of this billing period'}.`
+    : billing.onTrial
     ? billing.trialExpired
       ? 'Your free period has ended — choose a plan to keep managing your fleet.'
       : `${billing.trialDaysLeft} free day${billing.trialDaysLeft === 1 ? '' : 's'} left · ends ${fmtDate(billing.trialEndsAt)}`
     : paused
       ? `This fleet has been ${billing.status}. Choose a plan to reactivate it.`
-      : terms.cancelAtPeriodEnd
-        ? `Cancelled · your plan stays active until ${periodEnd ?? 'the end of the period you paid for'}`
-        : yearly
-          ? `Billed yearly${periodEnd ? ` · renews on ${periodEnd}` : ''} · works out to ${euro(perMonthOf(total))} / mo`
-          : terms.hasSubscription && periodEnd
-            ? `Billed monthly · next payment on ${periodEnd}`
-            : 'Billed monthly · active subscription';
+      : yearly
+        ? `Billed yearly${periodEnd ? ` · renews on ${periodEnd}` : ''} · works out to ${euro(perMonthOf(total))} / mo`
+        : terms.hasSubscription && periodEnd
+          ? `Billed monthly · next payment on ${periodEnd}`
+          : 'Billed monthly · active subscription';
 
   // Which features to show: current plan, or the recommended one during trial.
   const featureDef = currentDef ?? recommendedDef;
@@ -208,6 +233,15 @@ export default async function FleetBillingPage() {
                   {ctaLabel} <Arrow />
                 </Link>
                 {hasStripeCustomer && <ManageBillingButton className={styles.btnGhost} />}
+                {(freePeriod || billing.cancelling) && !paused && (
+                  <CancelPlanButton
+                    cancelling={billing.cancelling}
+                    freePeriod={freePeriod}
+                    endsLabel={freePeriod ? fmtDate(billing.freeUntil) : periodEnd ?? 'the end of this billing period'}
+                    className={styles.btnGhost}
+                    primaryClassName={styles.btnPrimary}
+                  />
+                )}
               </div>
             ) : (
               <div className={styles.staffNote}>Only a fleet admin can change the plan.</div>
@@ -220,9 +254,13 @@ export default async function FleetBillingPage() {
           <div className={styles.cardHead}>Invoices</div>
           {invoices.length === 0 ? (
             <div className={styles.cardBody} style={{ fontSize: 13, color: 'var(--text-3)' }}>
-              {billing.onTrial
-                ? 'No invoices yet — nothing is charged during your free period.'
-                : 'No invoices yet.'}
+              {freePeriod
+                ? billing.cancelling
+                  ? 'No invoices — you cancelled during your free period, so nothing is charged.'
+                  : `No invoices yet — the first one is on ${fmtDate(billing.freeUntil)}.`
+                : billing.onTrial
+                  ? 'No invoices yet — nothing is charged during your free period.'
+                  : 'No invoices yet.'}
             </div>
           ) : (
             <div className={styles.tableWrap}>
@@ -277,7 +315,7 @@ export default async function FleetBillingPage() {
                 perUnit={perVehicle(limitDef)}
                 unit={unit}
               />
-              {yearly && (
+              {yearly && !freePeriod && (
                 <div style={{ marginTop: 14, fontSize: 12.5, lineHeight: 1.5, color: 'var(--text-3)' }}>
                   On yearly billing, a vehicle{gpsTrackers > 0 ? ' or GPS tracker' : ''} you add is charged straight away for the rest of your year.
                   {gpsTrackers > 0 ? 'Ones' : 'Vehicles'} you remove come off at your renewal{periodEnd ? ` on ${periodEnd}` : ''}.

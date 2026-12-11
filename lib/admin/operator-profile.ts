@@ -151,15 +151,19 @@ export async function getOperatorProfile(organizationId: string): Promise<Operat
         .order('registration_number', { ascending: true }),
       admin.from('org_modules').select('module_key, is_enabled').eq('organization_id', organizationId),
       // Mirrored from Stripe; separate so the profile loads before the
-      // annual-billing migration has run (data is then null).
+      // annual-billing / card-up-front migrations have run (data is then null).
       admin
         .from('organizations')
-        .select('billing_interval, billing_amount_cents, cancel_at_period_end')
+        .select('billing_interval, billing_amount_cents, subscription_cancel_at_period_end')
         .eq('id', organizationId)
         .maybeSingle(),
     ]);
   const terms = termsRaw as
-    | { billing_interval: string | null; billing_amount_cents: number | null; cancel_at_period_end: boolean | null }
+    | {
+        billing_interval: string | null;
+        billing_amount_cents: number | null;
+        subscription_cancel_at_period_end: boolean | null;
+      }
     | null;
 
   const mems = (memsRaw as { user_id: string; role: string }[] | null) ?? [];
@@ -258,7 +262,7 @@ export async function getOperatorProfile(organizationId: string): Promise<Operat
     planPrice,
     billingInterval,
     billingCharge,
-    cancelAtPeriodEnd: terms?.cancel_at_period_end === true,
+    cancelAtPeriodEnd: terms?.subscription_cancel_at_period_end === true,
     capLabel: planRow?.cap_label ?? null,
     maxDrivers: planRow?.max_drivers ?? null,
     maxVehicles: planRow?.max_vehicles ?? null,

@@ -371,6 +371,20 @@ export interface FleetBilling {
   trialDaysLeft: number;
   onTrial: boolean;
   trialExpired: boolean;
+  /**
+   * Signed up while a card was required and hasn't added one yet: locked
+   * behind /billing until they pick a plan and add a card (Stripe Checkout).
+   */
+  needsCard: boolean;
+  /**
+   * Card on file and the free period still running (Stripe subscription in
+   * 'trialing'): when it ends and the card is charged. null otherwise.
+   */
+  freeUntil: string | null;
+  /** Whole days until `freeUntil` (0 when not in a card free period). */
+  freeDaysLeft: number;
+  /** They cancelled: the subscription ends at the end of the current (or free) period. */
+  cancelling: boolean;
   drivers: number;
   vehicles: number;
   /** Smallest paid plan that fits current usage. */

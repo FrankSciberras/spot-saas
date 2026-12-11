@@ -19,6 +19,11 @@ export interface WelcomeEmailInput {
   onTrial: boolean;
   /** Length of that trial in days. Defaults to the standard 30. */
   trialDays?: number;
+  /**
+   * Signed up with a card up front: it's charged when the free period ends
+   * unless they cancel. Off = the older no-card free period.
+   */
+  cardUpFront?: boolean;
 }
 
 export function buildWelcomeEmail(input: WelcomeEmailInput): { subject: string; html: string; text: string } {
@@ -82,7 +87,9 @@ export function buildWelcomeEmail(input: WelcomeEmailInput): { subject: string; 
     (input.onTrial
       ? emailBlocks.callout(
           `Free for your ${trialFirstPhrase(input.trialDays ?? TRIAL_DAYS)}.`,
-          'Every feature is unlocked and no card is needed. Pick a plan whenever you are ready from Billing.',
+          input.cardUpFront
+            ? 'Nothing is charged until your free period ends. Cancel any time before then from Billing and you pay nothing.'
+            : 'Every feature is unlocked and no card is needed. Pick a plan whenever you are ready from Billing.',
         )
       : '') +
     emailBlocks.sectionTitle('Get set up in four steps') +

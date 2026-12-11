@@ -271,7 +271,9 @@ async function reconcileYearlyExtraVehicleItem(
  *   mid-year        → only ever grow, invoicing the rest of the year now; fewer
  *                     than paid for → leave it, they're paid up to renewal;
  *   renewal window  → exactly `want` at `priceId`, with no proration, so the
- *                     renewal bills next year for what the fleet runs.
+ *                     renewal bills next year for what the fleet runs;
+ *   free period     → the same: nothing has been paid yet, so the first
+ *                     yearly charge simply counts what the fleet runs then.
  * `keep` is the add-on's current line, if any; `priceId` its current yearly
  * price, or null when nothing is owed.
  */
@@ -283,8 +285,8 @@ export async function applyYearlyAddOn(
   want: number,
   now: number
 ): Promise<void> {
-  if (inRenewalWindow(sub, now)) {
-    // Nothing is credited or charged for the hours left in this year.
+  if (sub.status === 'trialing' || inRenewalWindow(sub, now)) {
+    // Nothing is credited or charged for the hours (or free days) left.
     if (!keep) {
       if (priceId && want > 0) {
         await stripe.subscriptionItems.create({

@@ -159,6 +159,6 @@ export const SAFETY: DeepContent = {
 
   cta: {
     title: 'Find out who is hard on your cars.',
-    body: 'Get your {free} free, no card. Scores start building from your drivers’ first shift.',
+    body: 'Get your {free} free, cancel any time. Scores start building from your drivers’ first shift.',
   },
 };

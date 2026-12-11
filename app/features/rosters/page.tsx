@@ -164,7 +164,7 @@ export default async function RostersFeaturePage() {
 
       <CtaBand
         title="Plan the week once — everyone’s in the loop."
-        body={`Get your ${trial.first} free and publish your first roster this afternoon. No card required.`}
+        body={`Get your ${trial.first} free and publish your first roster this afternoon. ${trial.cardRequired ? 'Cancel before it ends and pay nothing.' : 'No card required.'}`}
       />
     </FeatureShell>
   );

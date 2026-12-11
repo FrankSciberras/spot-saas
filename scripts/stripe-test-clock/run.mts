@@ -44,7 +44,7 @@ import {
   subscriptionPeriodEnd,
   syncExtraVehicleBilling,
 } from '@/lib/billing/vehicle-billing';
-import { recordSubscriptionBilling } from '@/lib/billing/subscription-mirror';
+import { isCancelling, recordSubscriptionBilling } from '@/lib/billing/subscription-mirror';
 import { sendDueRenewalReminders } from '@/lib/billing/renewal-reminder';
 import { db } from './stubs/database.mjs';
 
@@ -206,7 +206,7 @@ function newOrg(name: string, plan: string, vehicles: number, customerId: string
     current_period_end: null,
     billing_interval: null,
     billing_amount_cents: null,
-    cancel_at_period_end: false,
+    subscription_cancel_at_period_end: false,
     renewal_reminder_sent_for: null,
   };
   db.organizations.push(org);
@@ -229,6 +229,7 @@ async function mirror(org: OrgRow, subId: string): Promise<Stripe.Subscription> 
     stripe_subscription_id: s.id,
     subscription_status: s.status,
     current_period_end: end ? new Date(end * 1000).toISOString() : null,
+    subscription_cancel_at_period_end: isCancelling(s),
     status: s.status === 'canceled' ? 'cancelled' : 'active',
   });
   await recordSubscriptionBilling(org.id, s);
@@ -444,7 +445,7 @@ async function scenarioA(plans: PlanDef[]) {
   step('Cancels from the billing portal (at period end)');
   await stripe.subscriptions.update(s.id, { cancel_at_period_end: true });
   s = await mirror(org, s.id);
-  check('fleet record shows the cancellation', org.cancel_at_period_end === true);
+  check('fleet record shows the cancellation', org.subscription_cancel_at_period_end === true);
   check('still active until the end of the year', s.status === 'active');
   now = await advance(clock, end2 - 13 * DAY - 12 * HOUR);
   await mirror(org, s.id);

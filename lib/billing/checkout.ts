@@ -310,6 +310,79 @@ async function ensureCustomer(
   return customer.id;
 }
 
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+/**
+ * The free days a fleet still has, as Stripe trial settings for its first
+ * subscription — or null when it has none left (or isn't on the free period).
+ * Stripe Checkout only takes an exact `trial_end` at least 48 hours ahead;
+ * closer than that it's a whole number of days (`trial_period_days`, min 1),
+ * which can run a few hours past our own end date. The webhook then copies
+ * Stripe's real end back onto the fleet.
+ */
+async function remainingFreePeriod(
+  orgId: string
+): Promise<{ trial: { trial_end: number } | { trial_period_days: number }; endsLabel: string } | null> {
+  const { data: org } = await createAdminClient()
+    .from('organizations')
+    .select('plan, trial_ends_at')
+    .eq('id', orgId)
+    .maybeSingle();
+  if (org?.plan !== 'trial' || !org.trial_ends_at) return null;
+  const end = Date.parse(org.trial_ends_at as string);
+  const left = end - Date.now();
+  if (!Number.isFinite(left) || left <= 0) return null;
+
+  // A little over 48h so the request can't land just under Stripe's minimum.
+  if (left > 48 * HOUR + 10 * 60_000) {
+    // Free until the END of the last day (Malta time): cancelling any time on
+    // that day is still free, and Stripe's page counts the full number of
+    // days ("30 days free", not 29 because checkout opened a minute later).
+    const until = endOfMaltaDay(end);
+    return { trial: { trial_end: Math.floor(until / 1000) }, endsLabel: fmtDay(until) };
+  }
+  const days = Math.max(1, Math.round(left / DAY));
+  return { trial: { trial_period_days: days }, endsLabel: fmtDay(Date.now() + days * DAY) };
+}
+
+/** 23:59:59 Malta time on the Malta calendar day of `ms`, as epoch ms. */
+function endOfMaltaDay(ms: number): number {
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Malta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms);
+  const [y, m, d] = day.split('-').map(Number);
+  const utc = Date.UTC(y, m - 1, d, 23, 59, 59);
+  // Malta is UTC+1 (winter) or UTC+2 (summer): 23:59:59 UTC reads as 00:59 or 01:59 there.
+  const hourThere = Number(
+    new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Malta', hour: '2-digit', hourCycle: 'h23' }).format(utc)
+  );
+  return utc - ((hourThere - 23 + 24) % 24) * HOUR;
+}
+
+/** '12 January 2027', in Malta time (the business's own day). */
+function fmtDay(ms: number): string {
+  return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Malta' });
+}
+
+/**
+ * The line above Stripe's pay button: what happens today and when the card is
+ * charged. `freeUntil` is the free period's end label when free days are left.
+ * Null for a plain monthly checkout (Stripe's own wording says it all).
+ */
+export function checkoutNote(interval: BillingInterval, freeUntil: string | null): string | null {
+  if (freeUntil) {
+    return interval === 'year'
+      ? `You won't be charged today. Your free period ends on ${freeUntil}, then you pay for a full year and your plan renews automatically each year. Cancel any time before then from Billing in Rovora and you pay nothing.`
+      : `You won't be charged today. Your free period ends on ${freeUntil} — cancel any time before then from Billing in Rovora and you pay nothing.`;
+  }
+  if (interval === 'year') {
+    return (
+      'You pay for a full year today, and your plan renews automatically each year. ' +
+      'You can cancel any time before the renewal date from your billing settings.'
+    );
+  }
+  return null;
+}
+
 /**
  * Create a subscription Checkout Session for `plan` on behalf of `orgId`,
  * billed every `interval` (monthly unless the fleet chose yearly).
@@ -321,8 +394,21 @@ export async function createPlanCheckoutSession(opts: {
   email?: string | null;
   plan: PlanDef;
   interval?: BillingInterval;
+  /**
+   * Where Stripe returns to when the checkout STARTS A FREE PERIOD (the fleet
+   * still has free days left), relative to the app, e.g.
+   * '/thank-you/welcome'. `session_id` is appended. Default: /billing.
+   */
+  freeSuccessPath?: string;
 }): Promise<CheckoutOk | CheckoutErr> {
-  const { orgId, orgName = null, email = null, plan, interval = 'month' } = opts;
+  const {
+    orgId,
+    orgName = null,
+    email = null,
+    plan,
+    interval = 'month',
+    freeSuccessPath = '/billing?checkout=started',
+  } = opts;
   // Desktop / Mobile / Tablet — kept on the Stripe session so a payment page
   // left unpaid can be broken down by device (Analytics → Friction).
   const device = await requestDevice();
@@ -332,7 +418,7 @@ export async function createPlanCheckoutSession(opts: {
   // page down to the error screen.
   let result: CheckoutOk | CheckoutErr;
   try {
-    result = await startCheckout(orgId, orgName, email, plan, interval, device);
+    result = await startCheckout(orgId, orgName, email, plan, interval, device, freeSuccessPath);
   } catch (e) {
     console.error(`checkout failed for org ${orgId}, plan ${plan.id} (${interval}):`, describe(e));
     result = { error: CHECKOUT_FAILED };
@@ -357,7 +443,8 @@ async function startCheckout(
   email: string | null,
   plan: PlanDef,
   interval: BillingInterval,
-  device: string | null
+  device: string | null,
+  freeSuccessPath: string
 ): Promise<CheckoutOk | CheckoutErr> {
   const stripe = getStripe();
 
@@ -404,6 +491,12 @@ async function startCheckout(
     if (gpsPrice) lineItems.push({ price: gpsPrice, quantity: trackers });
   }
 
+  // Free days still to run (a fleet on its free period choosing a plan, or a
+  // new sign-up adding the card it needs): they become a Stripe trial, so the
+  // card is saved today and first charged when the free period ends.
+  const free = await remainingFreePeriod(orgId);
+  const note = checkoutNote(interval, free?.endsLabel ?? null);
+
   const session = await stripe.checkout.sessions.create({
     mode: 'subscription',
     customer: customerId,
@@ -414,24 +507,30 @@ async function startCheckout(
     metadata: { organization_id: orgId, plan: plan.id, billing_interval: interval, ...(device ? { device } : {}) },
     subscription_data: {
       metadata: { organization_id: orgId, plan: plan.id, billing_interval: interval },
+      // Free days left: a yearly plan starts its year (and its first charge)
+      // when they end, just like a monthly one.
+      ...(free
+        ? {
+            ...free.trial,
+            // If the card is later removed, end the subscription rather than
+            // let it run on unpaid.
+            trial_settings: { end_behavior: { missing_payment_method: 'cancel' } },
+          }
+        : {}),
     },
+    // A free period still takes the card — that's the point of asking up front.
+    ...(free ? { payment_method_collection: 'always' as const } : {}),
+    ...(note ? { custom_text: { submit: { message: note } } } : {}),
     // Yearly is already discounted — promo codes are for monthly only so the
     // two don't stack.
     allow_promotion_codes: interval === 'month',
-    ...(interval === 'year'
-      ? {
-          custom_text: {
-            submit: {
-              message:
-                'You pay for a full year today, and your plan renews automatically each year. ' +
-                'You can cancel any time before the renewal date from your billing settings.',
-            },
-          },
-        }
-      : {}),
     billing_address_collection: 'auto',
-    // Public stop first so Google Tag Manager can count the purchase.
-    success_url: `${base}/thank-you/subscribed?plan=${encodeURIComponent(plan.id)}`,
+    // Paid now: public stop first so Google Tag Manager can count the purchase.
+    // Free period started: back into the app, confirming the session on arrival
+    // so the dashboard opens without waiting for the webhook.
+    success_url: free
+      ? `${base}${freeSuccessPath}${freeSuccessPath.includes('?') ? '&' : '?'}session_id={CHECKOUT_SESSION_ID}`
+      : `${base}/thank-you/subscribed?plan=${encodeURIComponent(plan.id)}`,
     cancel_url: `${base}/billing?checkout=cancelled`,
   });
 
@@ -462,6 +561,8 @@ const PAYMENT_DECLINED =
  *    If the card is declined nothing changes.
  *  - yearly → monthly, or a smaller plan while yearly: refused for now — those
  *    take effect at renewal and are set up by hand in Stripe.
+ *  - during a card free period (Stripe trial) nothing has been charged, so any
+ *    change is allowed, charges nothing and keeps the free period's end.
  */
 async function changeExistingSubscription(
   stripe: Stripe,
@@ -486,6 +587,9 @@ async function changeExistingSubscription(
 
   const currentInterval = subscriptionInterval(sub);
   const activated = { plan: plan.id, status: 'active', plan_activated_at: new Date().toISOString() };
+  // Card on file and the free period still running: nothing has been charged
+  // yet, so any plan or billing-period change is free and keeps the free days.
+  const freeUntil = sub.status === 'trialing' && sub.trial_end ? sub.trial_end : null;
 
   // Monthly → monthly: unchanged from before yearly billing existed.
   if (currentInterval === 'month' && interval === 'month') {
@@ -507,12 +611,12 @@ async function changeExistingSubscription(
     return { url: `${appBaseUrl()}/billing?checkout=success` };
   }
 
-  if (currentInterval === 'year' && interval === 'month') return { error: YEARLY_TO_MONTHLY };
+  if (!freeUntil && currentInterval === 'year' && interval === 'month') return { error: YEARLY_TO_MONTHLY };
   // Already on this yearly price: nothing to change (and no mid-year vehicle credit).
-  if (currentInterval === 'year' && baseItem.price.id === priceId) {
+  if (currentInterval === 'year' && interval === 'year' && baseItem.price.id === priceId) {
     return { url: `${appBaseUrl()}/billing?checkout=success` };
   }
-  if (currentInterval === 'year') {
+  if (!freeUntil && currentInterval === 'year') {
     const plans = await getPlans();
     if (planRank(plans, plan.id) < planRank(plans, (org?.plan as string | undefined) ?? plan.id)) {
       return { error: YEARLY_DOWNGRADE };
@@ -539,7 +643,7 @@ async function changeExistingSubscription(
     // trackers removed mid-year are paid up to renewal.
     const gpsItems = sub.items.data.filter(isGpsTrackerItem);
     const gpsPaid =
-      currentInterval === interval
+      !freeUntil && currentInterval === interval
         ? Math.max(0, ...gpsItems.filter((it) => it.price.recurring?.interval === interval).map((it) => it.quantity ?? 0))
         : 0;
     const gpsWant = Math.max(await countHostedTrackers(orgId), gpsPaid);
@@ -554,10 +658,13 @@ async function changeExistingSubscription(
 
     const updated = await stripe.subscriptions.update(subId, {
       items,
-      // Charge the prorated difference now rather than on an invoice up to a
-      // year away; if the payment fails the update is rejected as a whole.
-      proration_behavior: 'always_invoice',
-      payment_behavior: 'error_if_incomplete',
+      ...(freeUntil
+        ? // Free period: keep its end, so the first charge (for the new plan
+          // and billing period) still comes when the free days run out.
+          { proration_behavior: 'none' as const, trial_end: freeUntil }
+        : // Charge the prorated difference now rather than on an invoice up to
+          // a year away; if the payment fails the update is rejected as a whole.
+          { proration_behavior: 'always_invoice' as const, payment_behavior: 'error_if_incomplete' as const }),
       metadata: { organization_id: orgId, plan: plan.id, billing_interval: interval },
     });
     await admin.from('organizations').update(activated).eq('id', orgId);

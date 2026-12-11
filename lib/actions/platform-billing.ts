@@ -18,6 +18,7 @@ import { createAdminClient } from '@/lib/supabase/server';
 import { requirePlatformAdmin } from '@/lib/auth/platform';
 import { TRIAL_PLAN, type Plan } from '@/lib/billing/plans';
 import { getCurrentTrialDays } from '@/lib/billing/trial-offer-data';
+import { moveFreePeriodEnd } from '@/lib/billing/subscription';
 
 /**
  * Set a fleet's plan directly. A paid plan marks it activated + active; choosing
@@ -100,6 +101,15 @@ export async function extendTrialAction(
 
   const base = org.trial_ends_at ? new Date(org.trial_ends_at as string) : new Date();
   const next = new Date(base.getTime() + days * 24 * 60 * 60 * 1000);
+
+  // Card on file: move the free period in Stripe too, so the first charge
+  // follows — and keep the fleet on its plan rather than the no-card trial.
+  const moved = await moveFreePeriodEnd(organizationId, next);
+  if (moved !== 'no-card') {
+    if (typeof moved === 'object') return { error: moved.error };
+    revalidatePath('/admin/fleets');
+    return { ok: true };
+  }
 
   const { error } = await admin
     .from('organizations')

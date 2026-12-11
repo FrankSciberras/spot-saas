@@ -152,7 +152,7 @@ export default async function MaintenanceFeaturePage() {
 
       <CtaBand
         title="Keep every car serviced and on the road."
-        body={`Get your ${trial.first} free and let the mileage tell you what’s due — no card required.`}
+        body={`Get your ${trial.first} free and let the mileage tell you what’s due — ${trial.cardClause}.`}
       />
     </FeatureShell>
   );

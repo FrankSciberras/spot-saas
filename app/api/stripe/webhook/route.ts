@@ -4,13 +4,20 @@ import { getStripe, isStripeEnabled, appBaseUrl } from '@/lib/billing/stripe';
 import { createAdminClient } from '@/lib/supabase/server';
 import { sendEmail, renderBrandedEmail, isEmailConfigured } from '@/lib/email';
 import {
-  isExtraVehicleItem,
   subscriptionInterval,
   subscriptionPeriodEnd,
   syncExtraVehicleBillingSafe,
 } from '@/lib/billing/vehicle-billing';
-import { isGpsTrackerItem, syncGpsTrackerBillingSafe } from '@/lib/billing/gps-billing';
+import { syncGpsTrackerBillingSafe } from '@/lib/billing/gps-billing';
 import { recordSubscriptionBilling } from '@/lib/billing/subscription-mirror';
+import {
+  applyCheckoutSession,
+  periodEndIso,
+  planKeyForSubscription,
+  isCancelling,
+  trialEndIso,
+  updateOrgBilling,
+} from '@/lib/billing/subscription';
 import { formatEuro, formatLongDate } from '@/lib/email/renewal';
 import {
   recordCancelled,
@@ -124,53 +131,6 @@ export async function POST(request: Request) {
   return NextResponse.json({ received: true });
 }
 
-/**
- * Resolve our internal plan key from a subscription's price — first by exact
- * Price id, then by the Price's parent Product id (plans are usually connected
- * by product so a rotated price — or a yearly one — still maps), then by the
- * `plan` metadata the app stamps on every price it creates.
- */
-async function planKeyForPrice(price: Stripe.Price | undefined | null): Promise<string | null> {
-  if (!price) return null;
-  const admin = createAdminClient();
-
-  if (price.id) {
-    const { data } = await admin
-      .from('plans')
-      .select('key')
-      .eq('stripe_price_id', price.id)
-      .maybeSingle();
-    if (data?.key) return data.key as string;
-  }
-
-  const productId = typeof price.product === 'string' ? price.product : price.product?.id;
-  if (productId) {
-    const { data } = await admin
-      .from('plans')
-      .select('key')
-      .eq('stripe_product_id', productId)
-      .maybeSingle();
-    if (data?.key) return data.key as string;
-  }
-
-  // e.g. a yearly price created on the product behind a plan's explicit
-  // monthly price, when the plan has no product connected. Only a key that
-  // exists in the catalogue counts.
-  const metaPlan = price.metadata?.plan;
-  if (metaPlan && price.metadata?.kind !== 'extra_vehicles') {
-    const { data } = await admin.from('plans').select('key').eq('key', metaPlan).maybeSingle();
-    if (data?.key) return data.key as string;
-  }
-
-  return null;
-}
-
-/** The plan behind a subscription — its base item, never an add-on (extra vehicles, GPS trackers). */
-function planKeyForSubscription(sub: Stripe.Subscription): Promise<string | null> {
-  const base = sub.items.data.find((it) => !isExtraVehicleItem(it) && !isGpsTrackerItem(it)) ?? sub.items.data[0];
-  return planKeyForPrice(base?.price);
-}
-
 /** The history ledger must never fail a webhook: Stripe would retry and re-apply the event. */
 async function ledger(what: string, run: () => Promise<void>): Promise<void> {
   try {
@@ -180,85 +140,18 @@ async function ledger(what: string, run: () => Promise<void>): Promise<void> {
   }
 }
 
-function periodEndIso(sub: Stripe.Subscription): string | null {
-  // Since Stripe API 2025-03-31 the billing period lives on each subscription
-  // ITEM, not the subscription itself (which is why the old top-level read
-  // always came back null) — subscriptionPeriodEnd handles both shapes.
-  const end = subscriptionPeriodEnd(sub);
-  return end != null ? new Date(end * 1000).toISOString() : null;
-}
-
 async function handleCheckoutCompleted(stripe: Stripe, session: Stripe.Checkout.Session) {
-  const orgId =
-    session.metadata?.organization_id ?? (session.client_reference_id || undefined);
-  if (!orgId) {
-    console.error('stripe webhook: checkout.session.completed without organization_id');
-    return;
-  }
+  // Plan, Stripe ids and the free-period end onto the fleet — shared with the
+  // page Stripe returns to (lib/billing/subscription.ts), so whichever runs
+  // first opens the dashboard and the other is a no-op.
+  const applied = await applyCheckoutSession(stripe, session);
+  if (!applied) return;
+  const { orgId, planKey, sub } = applied;
 
-  const subId = typeof session.subscription === 'string'
-    ? session.subscription
-    : session.subscription?.id;
-  const customerId = typeof session.customer === 'string'
-    ? session.customer
-    : session.customer?.id ?? null;
-
-  // Derive the plan from the price actually paid — that's the authoritative
-  // source. Only fall back to the checkout metadata if the price isn't mapped,
-  // so a mismatch between metadata and the paid price can never grant a higher
-  // tier than was purchased.
-  let planKey: string | null = null;
-  let subStatus: string | null = null;
-  let periodEnd: string | null = null;
-  let sub: Stripe.Subscription | null = null;
-
-  if (subId) {
-    sub = await stripe.subscriptions.retrieve(subId);
-    subStatus = sub.status;
-    periodEnd = periodEndIso(sub);
-    planKey = await planKeyForSubscription(sub);
-  }
-
-  if (!planKey) {
-    planKey = session.metadata?.plan ?? null;
-  }
-
-  if (!planKey) {
-    console.error('stripe webhook: could not resolve plan for checkout session', session.id);
-    return;
-  }
-
-  const admin = createAdminClient();
-  const { error } = await admin
-    .from('organizations')
-    .update({
-      plan: planKey,
-      status: 'active',
-      plan_activated_at: new Date().toISOString(),
-      stripe_subscription_id: subId ?? null,
-      ...(customerId ? { stripe_customer_id: customerId } : {}),
-      subscription_status: subStatus ?? 'active',
-      current_period_end: periodEnd,
-    })
-    .eq('id', orgId);
-
-  if (error) {
-    console.error('stripe webhook: failed to activate plan:', error);
-    throw error;
-  }
-
-  // Monthly/yearly, a pending cancellation and the amount — best-effort,
-  // separate from activation.
-  if (sub) await recordSubscriptionBilling(orgId, sub);
-
-  // Cars / GPS trackers added while they were on the payment page.
-  await syncExtraVehicleBillingSafe(orgId);
-  await syncGpsTrackerBillingSafe(orgId);
-
-  // History: a new paying fleet, and the device the payment page was opened on.
+  // History: a new subscription, and the device the payment page was opened on.
   if (sub) {
-    const paid = sub;
-    await ledger('new subscription', () => recordSubscribed(paid, { orgId, device: session.metadata?.device ?? null }));
+    const started = sub;
+    await ledger('new subscription', () => recordSubscribed(started, { orgId, device: session.metadata?.device ?? null }));
   }
 
   // Best-effort confirmation email — never let a mail failure fail the webhook
@@ -276,6 +169,7 @@ async function sendPaymentConfirmationEmail(
 ) {
   try {
     if (!isEmailConfigured()) return;
+    const freeEnd = sub ? trialEndIso(sub) : null;
 
     const admin = createAdminClient();
     const [{ data: plan }, { data: org }] = await Promise.all([
@@ -296,6 +190,33 @@ async function sendPaymentConfirmationEmail(
     }
 
     const planName = (plan?.name as string | undefined) ?? planKey;
+
+    // Card saved, free period started: nothing was charged, so no "payment
+    // received" — say when the first charge is and how to avoid it.
+    if (sub && freeEnd) {
+      const endDay = new Date(freeEnd).toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'Europe/Malta',
+      });
+      const total = periodTotal(sub);
+      const thenLine = total ? `${total} for ${planName}` : `your ${planName} plan`;
+      const html = renderBrandedEmail({
+        heading: 'Your free period has started',
+        greeting: org?.name ? `Hi ${org.name} team,` : undefined,
+        body:
+          `Your card is saved and nothing has been charged. Rovora is free until ${endDay}.\n\n` +
+          `If you keep going, we'll charge ${thenLine} from ${endDay}. We'll email you a few days before.\n\n` +
+          `Changed your mind? Cancel any time before ${endDay} from Billing and plan in your dashboard and you won't pay anything.`,
+        actionUrl: `${appBaseUrl()}/fleet/billing`,
+        actionLabel: 'Open billing',
+        footnote: 'You can switch plans or update your card from the same screen.',
+      });
+      await sendEmail({ to: email, subject: `You're on Rovora free until ${endDay}`, html });
+      return;
+    }
+
     const amount =
       session.amount_total != null
         ? formatEuro(session.amount_total / 100, session.currency ?? 'eur')
@@ -330,13 +251,39 @@ async function sendPaymentConfirmationEmail(
   }
 }
 
+/**
+ * What the subscription will bill each period once paid ('€55 a month',
+ * '€336 a year'), from its items; null if unknown. Every item bills on the
+ * same interval (Stripe requires it), so one total covers them all.
+ */
+function periodTotal(sub: Stripe.Subscription): string | null {
+  let cents = 0;
+  let currency = 'eur';
+  let interval: 'month' | 'year' | null = null;
+  for (const it of sub.items?.data ?? []) {
+    if (it.price?.unit_amount == null) return null;
+    const r = it.price.recurring;
+    if (!r || (r.interval !== 'month' && r.interval !== 'year') || (r.interval_count ?? 1) !== 1) return null;
+    if (interval && r.interval !== interval) return null;
+    interval = r.interval === 'year' ? 'year' : 'month';
+    cents += it.price.unit_amount * (it.quantity ?? 1);
+    currency = it.price.currency ?? currency;
+  }
+  if (cents <= 0 || !interval) return null;
+  const amount = new Intl.NumberFormat('en-IE', { style: 'currency', currency: currency.toUpperCase() }).format(cents / 100);
+  return `${amount} a ${interval}`;
+}
+
 async function handleSubscriptionChange(sub: Stripe.Subscription, deleted: boolean) {
   const orgId = sub.metadata?.organization_id;
-  const admin = createAdminClient();
 
+  const freeEnd = trialEndIso(sub);
   const patch: Record<string, unknown> = {
     subscription_status: sub.status,
     current_period_end: periodEndIso(sub),
+    subscription_cancel_at_period_end: !deleted && isCancelling(sub),
+    // Free period moved (admin tool, Stripe dashboard): keep ours in step.
+    ...(freeEnd ? { trial_ends_at: freeEnd } : {}),
   };
 
   if (deleted || sub.status === 'canceled') {
@@ -349,24 +296,24 @@ async function handleSubscriptionChange(sub: Stripe.Subscription, deleted: boole
   }
 
   // Locate the org by metadata, falling back to the stored subscription id.
-  const query = admin.from('organizations').update(patch);
-  const { data: updated, error } = orgId
-    ? await query.eq('id', orgId).select('id')
-    : await query.eq('stripe_subscription_id', sub.id).select('id');
+  const { ids: updated, error } = await updateOrgBilling(
+    orgId ? { column: 'id', value: orgId } : { column: 'stripe_subscription_id', value: sub.id },
+    patch
+  );
 
   if (error) {
     console.error('stripe webhook: failed to sync subscription change:', error);
-    throw error;
+    throw new Error(error.message);
   }
 
-  for (const row of (updated || []) as { id: string }[]) {
-    // Monthly/yearly, a pending cancellation and the amount — best-effort.
-    await recordSubscriptionBilling(row.id, sub);
+  for (const id of updated) {
+    // Monthly/yearly and the amount — best-effort.
+    await recordSubscriptionBilling(id, sub);
     // A plan switch (e.g. in the Stripe portal) changes the per-car price.
     // Idempotent, so the update our own sync triggers settles immediately.
     if (!deleted && sub.status !== 'canceled') {
-      await syncExtraVehicleBillingSafe(row.id);
-      await syncGpsTrackerBillingSafe(row.id);
+      await syncExtraVehicleBillingSafe(id);
+      await syncGpsTrackerBillingSafe(id);
     }
   }
 }

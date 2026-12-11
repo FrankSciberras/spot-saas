@@ -12,7 +12,9 @@ import type { Testimonial } from '@/components/marketing/testimonials';
 export default function SignupAside({ trial, testimonial }: { trial: TrialCopy; testimonial: Testimonial | null }) {
   const promo = promoHeadline(trial);
   const perks = [
-    `${trial.freeLabel} with every feature — no card, nothing charged when it ends`,
+    trial.cardRequired
+      ? `${trial.freeLabel} with every feature — €0 today, and cancel before it ends to pay nothing`
+      : `${trial.freeLabel} with every feature — no card, nothing charged when it ends`,
     'Live in an afternoon: add vehicles and drivers, or send us a spreadsheet and we’ll import it',
     'Works with earnings from Uber, Bolt and eCabs',
     'Your data is encrypted, hosted in the EU, and exportable any time',

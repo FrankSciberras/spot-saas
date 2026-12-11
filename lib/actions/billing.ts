@@ -34,6 +34,7 @@ import {
 } from '@/lib/billing/plans';
 import { isStripeEnabled } from '@/lib/billing/stripe';
 import { createPlanCheckoutSession, createBillingPortalSession } from '@/lib/billing/checkout';
+import { setCancelAtPeriodEnd } from '@/lib/billing/subscription';
 
 const ADMIN_ONLY = 'Only a fleet admin can change the plan or manage billing.';
 
@@ -111,4 +112,29 @@ export async function openBillingPortalAction(): Promise<{ error: string } | { u
   if (session.role !== 'admin') return { error: ADMIN_ONLY };
   if (!isStripeEnabled()) return { error: 'Billing portal is not available yet.' };
   return createBillingPortalSession(session.organization_id);
+}
+
+/**
+ * "Cancel before you're charged" (during the free period) / "Cancel plan":
+ * the subscription ends at the end of the current period — for a free period,
+ * before the first charge. Rovora stays open until then. ADMIN-ONLY.
+ */
+export async function cancelSubscriptionAction(): Promise<{ error: string } | { ok: true }> {
+  return changeCancellation(true);
+}
+
+/** Take a scheduled cancellation back ("Keep my plan"). ADMIN-ONLY. */
+export async function keepSubscriptionAction(): Promise<{ error: string } | { ok: true }> {
+  return changeCancellation(false);
+}
+
+async function changeCancellation(cancel: boolean): Promise<{ error: string } | { ok: true }> {
+  const session = await getSession();
+  if (!session) return { error: 'Not signed in.' };
+  if (session.role !== 'admin') return { error: ADMIN_ONLY };
+  const result = await setCancelAtPeriodEnd(session.organization_id, cancel);
+  if ('error' in result) return { error: result.error };
+  revalidatePath('/fleet/billing');
+  revalidatePath('/', 'layout');
+  return { ok: true };
 }

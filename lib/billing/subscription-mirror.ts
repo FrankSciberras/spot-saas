@@ -4,10 +4,11 @@
 // Copies the billing facts the app shows (and admin MRR needs) from a Stripe
 // subscription onto the fleet's organizations row:
 //   billing_interval      'month' | 'year'
-//   cancel_at_period_end  cancelled, but paid up until current_period_end
 //   billing_amount_cents  what each renewal charges at list price (plan, extra
 //                         vehicles and Rovora GPS trackers, before promo
 //                         discounts); null once ended
+// (A pending cancellation is subscription_cancel_at_period_end, written with
+// the status by the webhook and lib/billing/subscription.ts.)
 //
 // Best-effort and kept apart from the plan/status write the webhook does, so
 // activating a paid plan never depends on it (e.g. before
@@ -23,12 +24,16 @@ export function subscriptionAmountCents(sub: Stripe.Subscription): number {
   return sub.items.data.reduce((sum, it) => sum + (it.price.unit_amount ?? 0) * (it.quantity ?? 1), 0);
 }
 
-/** Set to end instead of renewing (cancelled from the portal, or a cancel date set in Stripe). */
+/**
+ * Set to end instead of renewing: cancelled "at period end" (our button, older
+ * portal) or with a cancel date (newer Stripe portal / dashboard). Either way
+ * it stops before the next charge. An already-ended subscription isn't.
+ */
 export function isCancelling(sub: Stripe.Subscription): boolean {
   return sub.status !== 'canceled' && (sub.cancel_at_period_end || sub.cancel_at != null);
 }
 
-/** Mirror interval, pending cancellation and amount onto the org. Never throws. */
+/** Mirror interval and amount onto the org. Never throws. */
 export async function recordSubscriptionBilling(orgId: string, sub: Stripe.Subscription): Promise<void> {
   try {
     const ended = sub.status === 'canceled';
@@ -36,7 +41,6 @@ export async function recordSubscriptionBilling(orgId: string, sub: Stripe.Subsc
       .from('organizations')
       .update({
         billing_interval: subscriptionInterval(sub),
-        cancel_at_period_end: isCancelling(sub),
         billing_amount_cents: ended ? null : subscriptionAmountCents(sub),
       })
       .eq('id', orgId);

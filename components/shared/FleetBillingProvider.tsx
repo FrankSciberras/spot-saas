@@ -14,6 +14,14 @@ export interface TrialInfo {
    * vehicles is refused by the API until they upgrade or remove the extras.
    */
   overLimit?: boolean;
+  /**
+   * Card on file, free period running: whole days until the first charge,
+   * and that day ('12 January'). Absent / 0 otherwise.
+   */
+  freeDaysLeft?: number;
+  freeUntilLabel?: string | null;
+  /** They cancelled: no charge is coming. */
+  cancelling?: boolean;
   /** Display names for the banner copy. */
   planName?: string;
   requiredPlanName?: string;

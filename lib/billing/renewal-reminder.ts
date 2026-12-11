@@ -32,7 +32,9 @@ import { isCancelling } from './subscription-mirror';
 export const REMINDER_LEAD_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const REMINDER_LEAD_MS = REMINDER_LEAD_DAYS * DAY_MS;
-const LIVE_STATUSES = ['active', 'trialing', 'past_due'];
+// Not 'trialing': the first charge after a card free period isn't a renewal —
+// the trial-ending cron sends its own reminder ~3 days before it.
+const LIVE_STATUSES = ['active', 'past_due'];
 
 /**
  *  - sent         the email went out

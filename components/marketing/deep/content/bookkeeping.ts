@@ -159,6 +159,6 @@ export const BOOKKEEPING: DeepContent = {
 
   cta: {
     title: 'Put today’s receipt in today.',
-    body: 'Get your {free} free, no card. Add your first expense from your phone in under a minute.',
+    body: 'Get your {free} free, cancel any time. Add your first expense from your phone in under a minute.',
   },
 };

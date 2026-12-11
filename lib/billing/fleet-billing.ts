@@ -75,13 +75,9 @@ function daysBetween(future: Date, now: Date): number {
 export const getFleetBilling = cache(async (organizationId: string): Promise<FleetBilling> => {
   const supabase = await createClient();
 
-  const [plans, { data: org }, driversCount, vehiclesCount] = await Promise.all([
+  const [plans, org, driversCount, vehiclesCount] = await Promise.all([
     getPlans(),
-    supabase
-      .from('organizations')
-      .select('plan, status, trial_ends_at')
-      .eq('id', organizationId)
-      .single(),
+    readOrgBillingRow(supabase, organizationId),
     supabase
       .from('drivers')
       .select('id', { count: 'exact', head: true })
@@ -116,12 +112,19 @@ export const getFleetBilling = cache(async (organizationId: string): Promise<Fle
   const overLimit = !onTrial && planKnown && planRank(plans, plan) < planRank(plans, requiredPlan);
 
   const suspended = status === 'suspended' || status === 'cancelled';
+  // Signed up while a card was required and hasn't added one yet (no Stripe
+  // subscription → still on the trial plan): the dashboard waits for the card.
+  const needsCard = onTrial && org?.card_required === true;
+  // Card on file, free period running: a Stripe subscription in 'trialing'.
+  // The webhook keeps trial_ends_at in step with Stripe's trial end.
+  const freeUntil = !onTrial && org?.subscription_status === 'trialing' ? trialEndsAt : null;
+  const freeDaysLeft = freeUntil ? daysBetween(new Date(freeUntil), now) : 0;
   // Outgrowing the plan does NOT lock the dashboard any more: that trapped
   // operators on /billing with no way to remove the extra vehicle. Instead the
   // create endpoints refuse additions over the cap (checkCapacityToAdd) and the
   // dashboard shows an upgrade banner while `overLimit` is true. Only an
-  // expired trial or a platform-admin suspension locks the fleet out.
-  const locked = trialExpired || suspended;
+  // expired trial, a missing card or a platform-admin suspension locks the fleet out.
+  const locked = trialExpired || needsCard || suspended;
 
   return {
     plan,
@@ -130,6 +133,10 @@ export const getFleetBilling = cache(async (organizationId: string): Promise<Fle
     trialDaysLeft,
     onTrial,
     trialExpired,
+    needsCard,
+    freeUntil,
+    freeDaysLeft,
+    cancelling: org?.subscription_cancel_at_period_end === true,
     drivers,
     vehicles,
     requiredPlan,
@@ -138,11 +145,12 @@ export const getFleetBilling = cache(async (organizationId: string): Promise<Fle
   };
 });
 
-/** How the fleet's subscription bills, as last mirrored from Stripe. */
+/**
+ * How the fleet's subscription bills, as last mirrored from Stripe. (Whether
+ * they cancelled is FleetBilling.cancelling.)
+ */
 export interface BillingTerms {
   interval: BillingInterval;
-  /** The fleet cancelled; the plan runs until `periodEnd` and then stops. */
-  cancelAtPeriodEnd: boolean;
   /** End of the paid period (the renewal date), ISO, or null. */
   periodEnd: string | null;
   /** A live Stripe subscription exists, so plan changes are made in place and charged at once. */
@@ -154,14 +162,14 @@ const LIVE_SUBSCRIPTION = ['active', 'trialing', 'past_due'];
 /**
  * Read the fleet's billing terms. Kept apart from getFleetBilling (which gates
  * the dashboard) so a database without the annual-billing migration still
- * works: the newer columns are read best-effort and default to monthly.
+ * works: the newer column is read best-effort and defaults to monthly.
  */
 export const getBillingTerms = cache(async (organizationId: string): Promise<BillingTerms> => {
   const supabase = await createClient();
   const base = 'current_period_end, stripe_subscription_id, subscription_status';
   const full = await supabase
     .from('organizations')
-    .select(`${base}, billing_interval, cancel_at_period_end`)
+    .select(`${base}, billing_interval`)
     .eq('id', organizationId)
     .maybeSingle();
   const row = (
@@ -172,9 +180,39 @@ export const getBillingTerms = cache(async (organizationId: string): Promise<Bil
 
   return {
     interval: row?.billing_interval === 'year' ? 'year' : 'month',
-    cancelAtPeriodEnd: row?.cancel_at_period_end === true,
     periodEnd: (row?.current_period_end as string | null | undefined) ?? null,
     hasSubscription:
       !!row?.stripe_subscription_id && LIVE_SUBSCRIPTION.includes((row?.subscription_status as string | null) ?? ''),
   };
 });
+
+interface OrgBillingRow {
+  plan: string | null;
+  status: string | null;
+  trial_ends_at: string | null;
+  subscription_status: string | null;
+  card_required?: boolean | null;
+  subscription_cancel_at_period_end?: boolean | null;
+}
+
+/**
+ * The org's billing columns. The card-up-front columns come from migration
+ * 20261210_card_up_front.sql; until it's applied the read falls back to the
+ * older columns (and the fleet behaves as before) rather than failing — a
+ * failed read here would lock every fleet out.
+ */
+async function readOrgBillingRow(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  organizationId: string
+): Promise<OrgBillingRow | null> {
+  const base = 'plan, status, trial_ends_at, subscription_status';
+  const full = await supabase
+    .from('organizations')
+    .select(`${base}, card_required, subscription_cancel_at_period_end`)
+    .eq('id', organizationId)
+    .single();
+  if (!full.error) return full.data as OrgBillingRow;
+  if (full.error.code !== '42703') return null; // not a missing column — same as before
+  const { data } = await supabase.from('organizations').select(base).eq('id', organizationId).single();
+  return (data as OrgBillingRow | null) ?? null;
+}

@@ -42,7 +42,7 @@ export default async function IntegrationsPage() {
         title="What Rovora connects to,"
         accent="today."
         sub="The GPS trackers already in your cars, your Bolt fleet account, your accountant’s software, your own tools through the API. Everything on this page works now. Nothing here is a promise."
-        micro={[trial.freeLabel, 'No card required', 'Everything listed is live']}
+        micro={[trial.freeLabel, trial.cardChip, 'Everything listed is live']}
         visual={
           <div className="integ-cloud" aria-hidden>
             {HERO_MARKS.map((it) => (
@@ -111,7 +111,7 @@ export default async function IntegrationsPage() {
 
       <CtaBand
         title="Connect what you already run."
-        body={`Get your ${trial.first} free, no card. Paste a key from your GPS platform or your Bolt fleet account and the data is in Rovora within the hour.`}
+        body={`Get your ${trial.first} free, ${trial.cardClause}. Paste a key from your GPS platform or your Bolt fleet account and the data is in Rovora within the hour.`}
       />
 
       <p style={{ textAlign: 'center', margin: '8px 0 0' }}>

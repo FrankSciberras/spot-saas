@@ -40,6 +40,18 @@ interface Props {
   currentInterval?: BillingInterval;
   /** A live Stripe subscription exists: a change is made in place and charged at once. */
   hasSubscription?: boolean;
+  /**
+   * That subscription is still in its card free period: nothing has been
+   * charged, so any change (yearly ↔ monthly, smaller plan) is free.
+   */
+  freePeriodRunning?: boolean;
+  /**
+   * The fleet still has free days ('12 January'): picking a plan saves the
+   * card and first charges it then. null = charged on checkout.
+   */
+  freeUntilLabel?: string | null;
+  /** Highlight the 'Most popular' plan (new sign-ups adding their card) rather than the smallest that fits. */
+  recommendPopular?: boolean;
 }
 
 const UNEXPECTED = 'Something went wrong. Please try again, or contact support if it keeps happening.';
@@ -55,7 +67,13 @@ export default function PlanPicker({
   vehicles = 0,
   currentInterval = 'month',
   hasSubscription = false,
+  freePeriodRunning = false,
+  freeUntilLabel = null,
+  recommendPopular = false,
 }: Props) {
+  const popular = recommendPopular ? plans.find((p) => p.isPopular && !p.isCustom) : undefined;
+  const recommended =
+    popular && planRank(plans, popular.id) >= planRank(plans, requiredPlan) ? popular.id : requiredPlan;
   const extra = (plan: PlanDef) =>
     plan.includedVehicles != null && plan.perVehiclePrice
       ? Math.max(0, vehicles - plan.includedVehicles)
@@ -63,8 +81,9 @@ export default function PlanPicker({
   const savePercent = minAnnualDiscountPercent(plans);
   const [period, setPeriod] = useState<BillingInterval>(currentInterval);
   const yearly = period === 'year' && savePercent != null;
-  // Yearly subscribers can only move up, and only stay yearly, from here.
-  const onYearly = hasSubscription && currentInterval === 'year';
+  // Yearly subscribers can only move up, and only stay yearly, from here —
+  // except during their free period, when nothing has been charged yet.
+  const onYearly = hasSubscription && currentInterval === 'year' && !freePeriodRunning;
 
   const [error, setError] = useState('');
   const [pendingPlan, setPendingPlan] = useState<PaidPlan | null>(null);
@@ -141,13 +160,20 @@ export default function PlanPicker({
         </div>
       )}
 
+      {freeUntilLabel && isAdmin && (
+        <div className={styles.staffNote}>
+          Nothing is charged today. Your card is first charged on <strong>{freeUntilLabel}</strong>
+          {yearly ? ' for a full year' : ''} — cancel any time before then from Billing and you pay nothing.
+        </div>
+      )}
+
       {savePercent != null && (
         <IntervalToggle value={yearly ? 'year' : 'month'} onChange={changePeriod} savePercent={savePercent} disabled={isPending} />
       )}
 
       <div className={styles.grid}>
         {plans.map((plan) => {
-          const isRequired = plan.id === requiredPlan;
+          const isRequired = plan.id === recommended;
           const tooSmall = planRank(plans, plan.id) < planRank(plans, requiredPlan);
           const isCurrent = plan.id === currentPlan && (yearly ? 'year' : 'month') === currentInterval;
           const annual = yearly ? annualPriceFor(plan, vehicles) : null;
@@ -163,7 +189,7 @@ export default function PlanPicker({
                   ? 'Not available with annual billing'
                   : null;
           // Charged straight away (no Stripe Checkout page in between).
-          const chargesNow = hasSubscription && yearly;
+          const chargesNow = hasSubscription && yearly && !freePeriodRunning;
           return (
             <div key={plan.id} className={`${styles.card} ${isRequired ? styles.required : ''}`}>
               {isRequired && <span className={styles.recommend}>Recommended</span>}
@@ -265,8 +291,10 @@ export default function PlanPicker({
                       {isCurrent
                         ? 'Current plan'
                         : isPending && pendingPlan === plan.id
-                          ? 'Activating…'
-                          : `Choose ${plan.name}${yearly && plan.id === currentPlan ? ' yearly' : ''}`}
+                          ? freeUntilLabel ? 'Opening…' : 'Activating…'
+                          : freeUntilLabel
+                            ? `Start free on ${plan.name}`
+                            : `Choose ${plan.name}${yearly && plan.id === currentPlan ? ' yearly' : ''}`}
                     </button>
                     {tooSmall ? (
                       <p className={styles.tooSmall}>Too small for your fleet</p>

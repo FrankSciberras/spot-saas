@@ -13,7 +13,7 @@ export const revalidate = 3600;
 export const metadata = marketingMetadata({
   title: 'Fleet Management Software Pricing & Plans — Rovora',
   description:
-    "See Rovora's per-vehicle plans for taxi and rideshare fleets, what each one includes and how extra vehicles are charged. Start free, no card needed.",
+    "See Rovora's per-vehicle plans for taxi and rideshare fleets, what each one includes and how extra vehicles are charged. Start free, cancel any time.",
   path: '/pricing',
   keywords: [
     'fleet management software pricing',
@@ -76,7 +76,7 @@ export default async function PricingPage() {
           </p>
           <div className="hero-micro">
             <span><span className="ck">✓</span> {trial.freeLabel}</span>
-            <span><span className="ck">✓</span> No card required</span>
+            <span><span className="ck">✓</span> {trial.cardChip}</span>
             <span><span className="ck">✓</span> Cancel any time</span>
           </div>
         </div>
@@ -113,7 +113,7 @@ export default async function PricingPage() {
 
       <CtaBand
         title="Try it on your own fleet first"
-        body={`Use Rovora free for ${trial.span} with your real vehicles and drivers. No card, no sales call — if it doesn't fit, walk away.`}
+        body={`Use Rovora free for ${trial.span} with your real vehicles and drivers. ${trial.cardRequired ? "No sales call — if it doesn't fit, cancel before it ends and pay nothing." : "No card, no sales call — if it doesn't fit, walk away."}`}
       />
     </FeatureShell>
   );

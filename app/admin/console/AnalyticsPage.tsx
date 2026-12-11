@@ -755,7 +755,7 @@ function buildInsights(d: Dashboard, compare: string): Insight[] {
   const f = Object.fromEntries(d.funnel.map((s) => [s.key, s.visitors])) as Record<Dashboard['funnel'][number]['key'], number>;
   if (f.pricing >= 40 && ratio(f.started, f.pricing) < 0.3) {
     out.push({ id: 'pricing-drop', tone: 'fix', score: 72, title: 'Lots of pricing views, few sign-ups started',
-      body: `${f.pricing.toLocaleString('en-GB')} visitors looked at pricing; ${fmtPct(ratio(f.started, f.pricing))} then started signing up. Make “Get started free” stand out on /pricing, repeat “no card needed”, and answer price questions in an FAQ there.`,
+      body: `${f.pricing.toLocaleString('en-GB')} visitors looked at pricing; ${fmtPct(ratio(f.started, f.pricing))} then started signing up. Make “Get started free” stand out on /pricing, repeat that the first month is free and they can cancel any time, and answer price questions in an FAQ there.`,
       filter: ['page', '/pricing'] });
   }
   if (f.started >= 15 && ratio(f.signed_up, f.started) < 0.35) {
