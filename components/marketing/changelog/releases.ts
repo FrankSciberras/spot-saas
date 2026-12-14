@@ -35,13 +35,38 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-damage-diagram',
+    date: '2026-12-14',
+    dateHuman: 'December 2026',
+    title: 'A damage diagram that follows the car',
+    summary:
+      'The side view you click to log vehicle damage has been redrawn part by part, so the area you click is the part you mean.',
+    highlight: true,
+    items: [
+      {
+        tag: 'new',
+        area: 'Damage',
+        text: 'Twelve more cars have their own damage diagram, traced part by part on the side and top view: Toyota Corolla, Yaris, Aqua and Prius, Kia Stonic, Hyundai i20, Peugeot 208 and 2008, Dacia Sandero and Duster, Skoda Octavia and MG ZS.',
+      },
+      {
+        tag: 'improved',
+        area: 'Damage',
+        text: 'On the side view of the damage diagram, every part now follows the real outline of the car: bumpers, bonnet, wings, doors, sill, roof, tailgate and wheels.',
+      },
+      {
+        tag: 'fixed',
+        area: 'Damage',
+        text: 'The damage count badges on the side view now sit on the damaged part and are large enough to read at a glance.',
+      },
+    ],
+  },
+  {
     id: '2026-12-yearly-billing',
     date: '2026-12-11',
     dateHuman: 'December 2026',
     title: 'Pay yearly and save 20% or more',
     summary:
       'Every self-serve plan can now be paid once a year instead of every month, at a lower price for the plan and for extra vehicles. Monthly billing works exactly as before.',
-    highlight: true,
     items: [
       {
         tag: 'new',

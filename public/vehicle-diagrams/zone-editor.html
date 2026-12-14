@@ -330,7 +330,8 @@
 </div>
 
 <script>
-const ZONE_LIST = [
+// Zones a side view can show (the car is drawn from its left).
+const SIDE_ZONE_LIST = [
   { id: 'front_bumper', label: 'Front Bumper' },
   { id: 'rear_bumper', label: 'Rear Bumper' },
   { id: 'hood', label: 'Hood' },
@@ -346,6 +347,21 @@ const ZONE_LIST = [
   { id: 'front_left_rim', label: 'Front Left Rim' },
   { id: 'rear_left_rim', label: 'Rear Left Rim' },
 ];
+// A top view shows both sides of the car, so it also needs the right-hand parts.
+const RIGHT_ZONE_LIST = [
+  { id: 'front_right_door', label: 'Front Right Door' },
+  { id: 'rear_right_door', label: 'Rear Right Door' },
+  { id: 'front_right_fender', label: 'Front Right Fender' },
+  { id: 'rear_right_fender', label: 'Rear Right Fender' },
+  { id: 'right_side', label: 'Right Side (Sill)' },
+  { id: 'front_right_rim', label: 'Front Right Rim' },
+  { id: 'rear_right_rim', label: 'Rear Right Rim' },
+];
+// The zones offered for the view being traced. Reassigned on view change.
+let ZONE_LIST = SIDE_ZONE_LIST;
+function zonesForView(view) {
+  return view === 'top' ? SIDE_ZONE_LIST.concat(RIGHT_ZONE_LIST) : SIDE_ZONE_LIST;
+}
 
 const SVG_PATHS = {
   'toyota-yaris-cross': {
@@ -359,6 +375,8 @@ const ZONE_COLORS = {
   roof: '#22c55e', windshield: '#14b8a6', rear_window: '#06b6d4', front_left_door: '#3b82f6',
   rear_left_door: '#6366f1', front_left_fender: '#8b5cf6', rear_left_fender: '#a855f7',
   left_side: '#d946ef', front_left_rim: '#ec4899', rear_left_rim: '#f43f5e',
+  front_right_door: '#0ea5e9', rear_right_door: '#4f46e5', front_right_fender: '#7c3aed',
+  rear_right_fender: '#9333ea', right_side: '#c026d3', front_right_rim: '#db2777', rear_right_rim: '#e11d48',
 };
 
 // ── State ──
@@ -393,13 +411,20 @@ const applyColorBtn = document.getElementById('apply-color-btn');
 
 // ── Init ──
 function init() {
-  ZONE_LIST.forEach(z => {
-    const opt = document.createElement('option');
+  if (viewSelect) viewSelect.value = currentView;
+  populateZoneSelect();
+  populateModels().finally(loadFromServer);
+}
+
+// (Re)build the "assign to zone" dropdown for the current view.
+function populateZoneSelect() {
+  ZONE_LIST = zonesForView(currentView);
+  zoneSelect.innerHTML = '<option value="">— Select zone to assign —</option>';
+  ZONE_LIST.forEach(function(z) {
+    var opt = document.createElement('option');
     opt.value = z.id; opt.textContent = z.label;
     zoneSelect.appendChild(opt);
   });
-  if (viewSelect) viewSelect.value = currentView;
-  populateModels().finally(loadFromServer);
 }
 
 // Populate the model dropdown from the preset library, then select the current
@@ -721,7 +746,9 @@ modelSelect.addEventListener('change', function() {
 });
 viewSelect.addEventListener('change', function() {
   if (hasUnsavedChanges && !confirm('Unsaved changes will be lost. Continue?')) { viewSelect.value = currentView; return; }
-  currentView = viewSelect.value; loadFromServer();
+  currentView = viewSelect.value;
+  selectedZoneId = null; clearPoints(); populateZoneSelect(); updateAssignBtn();
+  loadFromServer();
 });
 function updateSvgBackground() {
   var img = document.getElementById('svg-bg');

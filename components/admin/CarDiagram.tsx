@@ -4,21 +4,43 @@ import type { DamageZone, DamageSeverity } from '@/lib/types/database';
 import styles from './damages.module.css';
 import { svgZonePaths } from './yarisZonePaths';
 
-// Zone hit-area polygons for side view — invisible fills that capture hover/click
+// Zone hit-area polygons for the built-in side view — invisible fills that
+// capture hover/click. Traced over `yaris cross outline.svg` in its 1536×1024
+// space, following the drawn panel seams (shut lines, wheel openings, sill), so
+// neighbouring parts share their boundary points and never overlap.
 const SIDE_ZONE_PATHS: Record<string, string> = {
-  front_bumper: 'M 40,370 L 180,340 L 180,650 L 40,650 Z',
-  hood: 'M 180,350 L 425,275 L 440,405 L 180,450 Z',
-  windshield: 'M 425,275 L 555,190 L 575,195 L 445,400 Z',
-  roof: 'M 555,182 L 1085,182 L 1090,260 L 555,255 Z',
-  rear_window: 'M 1085,182 L 1125,182 L 1315,385 L 1270,405 Z',
-  trunk: 'M 1265,385 L 1400,405 L 1400,560 L 1265,535 Z',
-  rear_bumper: 'M 1400,395 L 1475,415 L 1475,650 L 1400,650 Z',
-  front_left_fender: 'M 180,450 L 530,350 L 530,600 L 180,630 Z',
-  front_left_door: 'M 530,215 L 830,215 L 830,600 L 530,600 Z',
-  rear_left_door: 'M 830,215 L 1100,225 L 1100,600 L 830,600 Z',
-  rear_left_fender: 'M 1100,290 L 1400,405 L 1400,600 L 1100,600 Z',
-  left_side: 'M 460,600 L 1100,600 L 1100,650 L 460,650 Z',
+  // Nose, grille and headlight, back to the front edge of the wheel-arch trim.
+  front_bumper: 'M 79,482 L 100,472 L 120,465 L 160,449 L 200,436 L 248,431 L 232,450 L 217,462 L 220,480 L 213,500 L 198,520 L 192,540 L 188,560 L 188,580 L 192,600 L 195,622 L 196,652 L 160,653 L 120,652 L 85,641 L 78,632 L 80,600 L 82,580 L 75,560 L 78,545 L 84,520 L 83,500 Z',
+  // The strip of bonnet visible side-on: silhouette down to the wing shut line.
+  hood: 'M 80,474 L 100,457 L 120,444 L 160,427 L 200,413 L 240,408 L 280,402 L 320,397 L 360,393 L 400,393 L 418,391 L 418,400 L 400,404 L 360,408 L 320,416 L 280,425 L 248,431 L 200,436 L 160,449 L 120,465 L 100,472 L 79,482 Z',
+  // Screen edge plus the A-pillar, from the scuttle up to the roof.
+  windshield: 'M 418,391 L 440,378 L 480,355 L 520,334 L 560,315 L 600,297 L 640,280 L 680,267 L 705,262 L 705,292 L 680,296 L 640,314 L 600,337 L 560,361 L 520,381 L 490,397 L 480,398 L 440,400 L 418,400 Z',
+  // Roof rail above the side glass, running on into the tailgate spoiler.
+  roof: 'M 705,262 L 720,261 L 760,257 L 800,254 L 840,252 L 880,251 L 920,250 L 960,250 L 1000,249 L 1040,250 L 1080,247 L 1105,240 L 1126,240 L 1145,258 L 1160,262 L 1200,268 L 1240,275 L 1276,287 L 1258,301 L 1245,299 L 1200,298 L 1162,294 L 1160,284 L 1120,265 L 1095,270 L 1085,299 L 1060,292 L 1040,289 L 1000,284 L 960,281 L 920,280 L 880,280 L 853,281 L 840,281 L 800,282 L 760,285 L 720,288 L 705,292 Z',
+  // Tailgate glass, seen edge-on between the shut line and the rear silhouette.
+  rear_window: 'M 1182,299 L 1200,298 L 1245,299 L 1258,301 L 1280,318 L 1320,342 L 1360,366 L 1388,382 L 1410,393 L 1360,398 L 1352,400 L 1320,390 L 1280,364 L 1270,360 L 1230,333 L 1205,316 Z',
+  // Tailgate edge: the lamp cluster on the gate and the panel down to the bumper.
+  trunk: 'M 1352,400 L 1360,398 L 1410,393 L 1406,420 L 1406,440 L 1407,460 L 1408,480 L 1411,500 L 1390,500 L 1387,480 L 1383,460 L 1380,440 L 1352,436 Z',
+  // Bumper corner from under the tail lamp round to the rear of the wheel opening.
+  rear_bumper: 'M 1318,429 L 1352,436 L 1380,440 L 1383,460 L 1387,480 L 1390,500 L 1411,500 L 1414,520 L 1424,540 L 1432,560 L 1435,580 L 1429,600 L 1416,620 L 1372,641 L 1347,644 L 1322,646 L 1322,620 L 1320,600 L 1317,580 L 1311,560 L 1298,540 L 1281,522 L 1283,479 L 1295,460 L 1309,440 Z',
+  // Wing including the whole front wheel-arch trim, wrapped round the opening.
+  front_left_fender: 'M 248,431 L 280,425 L 320,416 L 360,408 L 400,404 L 418,400 L 440,400 L 480,398 L 490,397 L 492,403 L 491,420 L 487,440 L 485,460 L 486,480 L 487,500 L 489,520 L 492,540 L 494,560 L 496,580 L 500,600 L 506,622 L 506,648 L 468,648 L 467,620 L 465,600 L 460,580 L 455,560 L 445,540 L 440,533 L 400,508 L 360,501 L 320,507 L 280,514 L 262,522 L 240,540 L 228,560 L 224,580 L 221,600 L 220,622 L 220,648 L 196,652 L 195,622 L 192,600 L 188,580 L 188,560 L 192,540 L 198,520 L 213,500 L 220,480 L 217,462 L 232,450 Z',
+  // Whole door including its glass and mirror, A-pillar seam to B-pillar seam.
+  front_left_door: 'M 492,403 L 490,397 L 520,381 L 560,361 L 600,337 L 640,314 L 680,296 L 705,292 L 720,288 L 760,285 L 800,282 L 840,281 L 853,281 L 853,300 L 852,340 L 850,380 L 849,395 L 842,410 L 841,440 L 838,480 L 836,520 L 835,560 L 832,600 L 829,622 L 720,623 L 600,626 L 520,626 L 506,622 L 500,600 L 496,580 L 494,560 L 492,540 L 489,520 L 487,500 L 486,480 L 485,460 L 487,440 L 491,420 Z',
+  // Rear door with its glass; the rear edge follows the seam into the wheel arch.
+  rear_left_door: 'M 853,281 L 880,280 L 920,280 L 960,281 L 1000,284 L 1040,289 L 1060,292 L 1085,299 L 1115,320 L 1142,340 L 1161,360 L 1164,380 L 1160,400 L 1155,420 L 1150,440 L 1141,460 L 1132,480 L 1123,500 L 1113,520 L 1093,540 L 1079,560 L 1072,580 L 1069,600 L 1068,622 L 1050,622 L 1000,620 L 960,620 L 880,621 L 829,622 L 832,600 L 835,560 L 836,520 L 838,480 L 841,440 L 842,410 L 849,395 L 850,380 L 852,340 L 853,300 Z',
+  // Rear quarter: C/D-pillar, fuel flap, the lamp blade and the arch top.
+  rear_left_fender: 'M 1085,299 L 1095,270 L 1120,265 L 1160,284 L 1162,294 L 1182,299 L 1205,316 L 1230,333 L 1270,360 L 1280,364 L 1320,390 L 1352,400 L 1352,436 L 1318,429 L 1309,440 L 1295,460 L 1283,479 L 1281,522 L 1240,506 L 1200,507 L 1160,512 L 1120,522 L 1113,520 L 1123,500 L 1132,480 L 1141,460 L 1150,440 L 1155,420 L 1160,400 L 1164,380 L 1161,360 L 1142,340 L 1115,320 Z',
+  // Sill under both doors, between the two wheel arches.
+  left_side: 'M 506,622 L 520,626 L 600,626 L 720,623 L 829,622 L 880,621 L 960,620 L 1000,620 L 1050,622 L 1068,622 L 1068,660 L 506,660 L 506,648 Z',
 };
+
+// Wheels of the built-in side view, measured off the outline (tyre outer edge).
+// Used only when the active zone config has no traced polygon for that wheel.
+const SIDE_WHEELS: { zone: DamageZone; cx: number; cy: number; r: number }[] = [
+  { zone: 'front_left_rim', cx: 344, cy: 625, r: 103 },
+  { zone: 'rear_left_rim', cx: 1195, cy: 626, r: 103 },
+];
 
 // Flatten all SVG paths into one array for visual rendering (no events)
 const allSideViewPaths = Object.values(svgZonePaths).flat();
@@ -192,13 +214,72 @@ function DamageIndicator({ x, y, count, severity, r = 10, fontSize = 10 }: { x: 
   );
 }
 
-/** Rough centroid of an SVG polygon path — averages its coordinate pairs.
- *  Used to place damage indicators on traced zones of any shape/model. */
-function centroidOfPath(d: string): { x: number; y: number } {
+const labelPointCache = new Map<string, { x: number; y: number }>();
+
+/** Where to put a damage indicator on a traced zone of any shape/model: the
+ *  point inside the polygon that is farthest from its edges. A plain average of
+ *  the corners lands outside concave parts — a wing that wraps round the wheel
+ *  opening would put its badge on the wheel — so sample the inside instead. */
+function labelPointOfPath(d: string): { x: number; y: number } {
+  const cached = labelPointCache.get(d);
+  if (cached) return cached;
+
   const nums = (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
-  let sx = 0, sy = 0, n = 0;
-  for (let i = 0; i + 1 < nums.length; i += 2) { sx += nums[i]; sy += nums[i + 1]; n++; }
-  return n ? { x: sx / n, y: sy / n } : { x: 0, y: 0 };
+  const pts: [number, number][] = [];
+  for (let i = 0; i + 1 < nums.length; i += 2) pts.push([nums[i], nums[i + 1]]);
+
+  let best = { x: 0, y: 0 };
+  if (pts.length > 0) {
+    // Fallback for degenerate shapes: the corner average.
+    best = {
+      x: pts.reduce((s, p) => s + p[0], 0) / pts.length,
+      y: pts.reduce((s, p) => s + p[1], 0) / pts.length,
+    };
+  }
+
+  if (pts.length >= 3) {
+    const xs = pts.map(p => p[0]);
+    const ys = pts.map(p => p[1]);
+    const minX = Math.min(...xs), maxX = Math.max(...xs);
+    const minY = Math.min(...ys), maxY = Math.max(...ys);
+
+    const inside = (x: number, y: number) => {
+      let hit = false;
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const [xi, yi] = pts[i];
+        const [xj, yj] = pts[j];
+        if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit;
+      }
+      return hit;
+    };
+    const edgeDistance = (x: number, y: number) => {
+      let min = Infinity;
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const [x1, y1] = pts[j];
+        const [x2, y2] = pts[i];
+        const dx = x2 - x1, dy = y2 - y1;
+        const len2 = dx * dx + dy * dy;
+        const t = len2 ? Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / len2)) : 0;
+        min = Math.min(min, Math.hypot(x - (x1 + t * dx), y - (y1 + t * dy)));
+      }
+      return min;
+    };
+
+    const STEPS = 28;
+    let bestDistance = -1;
+    for (let gx = 0; gx < STEPS; gx++) {
+      for (let gy = 0; gy < STEPS; gy++) {
+        const x = minX + ((gx + 0.5) * (maxX - minX)) / STEPS;
+        const y = minY + ((gy + 0.5) * (maxY - minY)) / STEPS;
+        if (!inside(x, y)) continue;
+        const distance = edgeDistance(x, y);
+        if (distance > bestDistance) { bestDistance = distance; best = { x, y }; }
+      }
+    }
+  }
+
+  labelPointCache.set(d, best);
+  return best;
 }
 
 interface ImageZoneViewProps {
@@ -250,7 +331,7 @@ function ImageZoneView({ imageUrl, zoneConfig, zoneDamages, selectedZone, hovere
       {zones.map(zone => {
         const info = zoneDamages[zone];
         if (!info || info.count === 0) return null;
-        const c = centroidOfPath(zoneConfig[zone].path);
+        const c = labelPointOfPath(zoneConfig[zone].path);
         return <DamageIndicator key={`ind-${zone}`} x={c.x} y={c.y} count={info.count} severity={info.maxSeverity} r={26} fontSize={26} />;
       })}
     </svg>
@@ -518,8 +599,8 @@ export default function CarDiagram({ zoneDamages, selectedZone, onZoneClick, hov
               />
             );
           })}
-          {/* Wheel hit circles */}
-          {([['front_left_rim', 355, 624] as const, ['rear_left_rim', 1203, 634] as const]).map(([zone, cx, cy]) => {
+          {/* Wheel hit circles — skipped when the zone config traces that wheel itself */}
+          {SIDE_WHEELS.filter(w => !activeSideZones[w.zone]).map(({ zone, cx, cy, r }) => {
             const info = zoneDamages[zone];
             const hasDamage = info && info.count > 0;
             const isHov = hoveredZone === zone;
@@ -529,7 +610,7 @@ export default function CarDiagram({ zoneDamages, selectedZone, onZoneClick, hov
               <circle
                 key={`hit-${zone}`}
                 data-zone={zone}
-                cx={cx} cy={cy} r={90}
+                cx={cx} cy={cy} r={r}
                 fill={hasDamage ? getSeverityColor(info.maxSeverity) : isHov ? hoverColor : 'transparent'}
                 stroke={isSel ? 'var(--color-primary, #1a8f5a)' : hasDamage ? getSeverityStroke(info.maxSeverity) : isHov ? hoverColor : 'transparent'}
                 strokeWidth={isSel || isHov ? 2.5 : 1.5}
@@ -552,21 +633,19 @@ export default function CarDiagram({ zoneDamages, selectedZone, onZoneClick, hov
             />
           ))}
 
-          {/* Layer 3: Damage indicators */}
-          {zoneDamages.front_bumper && <DamageIndicator x={115} y={500} count={zoneDamages.front_bumper.count} severity={zoneDamages.front_bumper.maxSeverity} />}
-          {zoneDamages.rear_bumper && <DamageIndicator x={1438} y={535} count={zoneDamages.rear_bumper.count} severity={zoneDamages.rear_bumper.maxSeverity} />}
-          {zoneDamages.hood && <DamageIndicator x={305} y={375} count={zoneDamages.hood.count} severity={zoneDamages.hood.maxSeverity} />}
-          {zoneDamages.windshield && <DamageIndicator x={500} y={300} count={zoneDamages.windshield.count} severity={zoneDamages.windshield.maxSeverity} />}
-          {zoneDamages.roof && <DamageIndicator x={820} y={220} count={zoneDamages.roof.count} severity={zoneDamages.roof.maxSeverity} />}
-          {zoneDamages.rear_window && <DamageIndicator x={1195} y={295} count={zoneDamages.rear_window.count} severity={zoneDamages.rear_window.maxSeverity} />}
-          {zoneDamages.trunk && <DamageIndicator x={1328} y={475} count={zoneDamages.trunk.count} severity={zoneDamages.trunk.maxSeverity} />}
-          {zoneDamages.front_left_door && <DamageIndicator x={680} y={445} count={zoneDamages.front_left_door.count} severity={zoneDamages.front_left_door.maxSeverity} />}
-          {zoneDamages.rear_left_door && <DamageIndicator x={965} y={445} count={zoneDamages.rear_left_door.count} severity={zoneDamages.rear_left_door.maxSeverity} />}
-          {zoneDamages.front_left_fender && <DamageIndicator x={360} y={475} count={zoneDamages.front_left_fender.count} severity={zoneDamages.front_left_fender.maxSeverity} />}
-          {zoneDamages.rear_left_fender && <DamageIndicator x={1250} y={455} count={zoneDamages.rear_left_fender.count} severity={zoneDamages.rear_left_fender.maxSeverity} />}
-          {zoneDamages.left_side && <DamageIndicator x={780} y={625} count={zoneDamages.left_side.count} severity={zoneDamages.left_side.maxSeverity} />}
-          {zoneDamages.front_left_rim && <DamageIndicator x={355} y={624} count={zoneDamages.front_left_rim.count} severity={zoneDamages.front_left_rim.maxSeverity} />}
-          {zoneDamages.rear_left_rim && <DamageIndicator x={1203} y={634} count={zoneDamages.rear_left_rim.count} severity={zoneDamages.rear_left_rim.maxSeverity} />}
+          {/* Layer 3: Damage indicators — placed from the active zone shapes, so
+              they stay on the part whether the zones are built-in or traced. */}
+          {(Object.keys(activeSideZones) as DamageZone[]).map(zone => {
+            const info = zoneDamages[zone];
+            if (!info || info.count === 0) return null;
+            const c = labelPointOfPath(activeSideZones[zone].path);
+            return <DamageIndicator key={`ind-${zone}`} x={c.x} y={c.y} count={info.count} severity={info.maxSeverity} r={22} fontSize={22} />;
+          })}
+          {SIDE_WHEELS.filter(w => !activeSideZones[w.zone]).map(({ zone, cx, cy }) => {
+            const info = zoneDamages[zone];
+            if (!info || info.count === 0) return null;
+            return <DamageIndicator key={`ind-${zone}`} x={cx} y={cy} count={info.count} severity={info.maxSeverity} r={22} fontSize={22} />;
+          })}
         </svg>
         )}
       </div>
