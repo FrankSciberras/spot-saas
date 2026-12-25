@@ -12,6 +12,9 @@ interface ClickableImageProps {
   label: string;
 }
 
+// `unoptimized`: these are signed links to private photos. The image optimiser
+// only accepts public storage URLs (next.config.js) and answers 400 to these,
+// and private photos shouldn't sit in its shared cache anyway.
 /**
  * Clickable image thumbnail that opens in a fullscreen modal
  */
@@ -37,6 +40,7 @@ export default function ClickableImage({
         <Image 
           src={src} 
           alt={alt}
+          unoptimized
           width={400}
           height={200}
           style={{ objectFit: 'cover', width: '100%', height: '200px' }}

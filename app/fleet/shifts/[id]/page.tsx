@@ -7,7 +7,8 @@ import { getFleetSettings } from '@/lib/settings/server';
 import FleetShell from '@/components/fleet/FleetShell';
 import FleetBackLink from '@/components/fleet/FleetBackLink';
 import ClickableImage from '@/components/shared/ClickableImage';
-import { signStorageUrl } from '@/lib/storage/signed';
+import { signStorageUrls } from '@/lib/storage/signed';
+import { parseShiftNotes } from '@/lib/shifts/notes';
 import styles from '@/components/admin/AdminForms.module.css';
 import shiftStyles from '../shifts.module.css';
 import { can, requirePermission } from '@/lib/permissions';
@@ -18,12 +19,14 @@ interface ShiftWithRelations {
   vehicle_id: string;
   name: string;
   starting_mileage: number;
+  ending_mileage: number | null;
   start_time: string;
   end_time: string | null;
   front_image_url: string | null;
   left_image_url: string | null;
   right_image_url: string | null;
   back_image_url: string | null;
+  end_image_urls: string[] | null;
   dashcam_checked: boolean;
   car_internal_checked: boolean;
   notes: string | null;
@@ -68,19 +71,28 @@ export default async function ShiftDetailPage({ params }: PageProps) {
 
   const shiftData = shift as ShiftWithRelations;
 
-  // The shift-images bucket is private — swap the stored URLs for short-lived
-  // signed URLs. The row was just read under RLS, so the caller is authorised.
-  [
-    shiftData.front_image_url,
-    shiftData.back_image_url,
-    shiftData.left_image_url,
-    shiftData.right_image_url,
-  ] = await Promise.all([
-    signStorageUrl(shiftData.front_image_url, 'shift-images'),
-    signStorageUrl(shiftData.back_image_url, 'shift-images'),
-    signStorageUrl(shiftData.left_image_url, 'shift-images'),
-    signStorageUrl(shiftData.right_image_url, 'shift-images'),
-  ]);
+  const notes = parseShiftNotes(shiftData.notes);
+  const storedPhotos = [
+    { title: 'Start of shift', url: shiftData.front_image_url, label: 'Front' },
+    { title: 'Start of shift', url: shiftData.back_image_url, label: 'Back' },
+    { title: 'Start of shift', url: shiftData.left_image_url, label: 'Left side' },
+    { title: 'Start of shift', url: shiftData.right_image_url, label: 'Right side' },
+    ...notes.damagePhotos.map((url, i) => ({ title: 'Damage reported by the driver', url, label: `Damage ${i + 1}` })),
+    ...(shiftData.end_image_urls ?? []).map((url, i) => ({ title: 'End of shift', url, label: `End ${i + 1}` })),
+  ].filter((p): p is { title: string; url: string; label: string } => Boolean(p.url));
+
+  // The shift-images bucket is private — swap the stored URLs for signed ones.
+  // The row was just read under RLS, so the caller is authorised. An hour, so
+  // photos still open when the page has been left on screen for a while.
+  const signed = await signStorageUrls(storedPhotos.map((p) => p.url), 'shift-images', 3600);
+  const photos = storedPhotos.flatMap((p) => {
+    const src = signed.get(p.url);
+    return src ? [{ ...p, src }] : [];
+  });
+  const photoGroups = ['Start of shift', 'Damage reported by the driver', 'End of shift']
+    .map((title) => ({ title, photos: photos.filter((p) => p.title === title) }))
+    .filter((g) => g.photos.length > 0);
+  const missingPhotos = storedPhotos.length - photos.length;
 
   const formatDateTime = (dateStr: string) => {
     return new Date(dateStr).toLocaleString('en-GB', {
@@ -111,8 +123,6 @@ export default async function ShiftDetailPage({ params }: PageProps) {
   };
 
   const isActiveShift = !shiftData.end_time;
-  const hasImages = shiftData.front_image_url || shiftData.left_image_url || 
-                    shiftData.right_image_url || shiftData.back_image_url;
 
   return (
     <FleetShell user={user} title="Shift Details">
@@ -209,6 +219,12 @@ export default async function ShiftDetailPage({ params }: PageProps) {
             <span className={styles.detailLabel}>Starting Mileage</span>
             <span className={styles.detailValue}>{shiftData.starting_mileage.toLocaleString()} km</span>
           </div>
+          {shiftData.ending_mileage != null && (
+            <div className={styles.detailItem}>
+              <span className={styles.detailLabel}>Ending Mileage</span>
+              <span className={styles.detailValue}>{shiftData.ending_mileage.toLocaleString()} km</span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -270,66 +286,45 @@ export default async function ShiftDetailPage({ params }: PageProps) {
       </div>
 
       {/* Vehicle Images */}
-      {hasImages && (
-        <div className={styles.detailCard}>
-          <h3>Vehicle Images</h3>
+      <div className={styles.detailCard}>
+        <h3>Vehicle Images</h3>
+        {storedPhotos.length === 0 && (
+          <p className="text-muted">No vehicle images were uploaded for this shift.</p>
+        )}
+        {photos.length > 0 && (
           <p className="text-muted" style={{ marginBottom: '16px', fontSize: 'var(--font-sm)' }}>
             Click on an image to view fullscreen
           </p>
-          <div className={shiftStyles.imageGrid}>
-            {shiftData.front_image_url && (
-              <ClickableImage
-                src={shiftData.front_image_url}
-                alt="Front of vehicle"
-                className={shiftStyles.imageItem}
-                labelClassName={shiftStyles.imageLabel}
-                label="Front"
-              />
-            )}
-            {shiftData.back_image_url && (
-              <ClickableImage
-                src={shiftData.back_image_url}
-                alt="Back of vehicle"
-                className={shiftStyles.imageItem}
-                labelClassName={shiftStyles.imageLabel}
-                label="Back"
-              />
-            )}
-            {shiftData.left_image_url && (
-              <ClickableImage
-                src={shiftData.left_image_url}
-                alt="Left side of vehicle"
-                className={shiftStyles.imageItem}
-                labelClassName={shiftStyles.imageLabel}
-                label="Left Side"
-              />
-            )}
-            {shiftData.right_image_url && (
-              <ClickableImage
-                src={shiftData.right_image_url}
-                alt="Right side of vehicle"
-                className={shiftStyles.imageItem}
-                labelClassName={shiftStyles.imageLabel}
-                label="Right Side"
-              />
-            )}
+        )}
+        {photoGroups.map((group) => (
+          <div key={group.title} style={{ marginBottom: '20px' }}>
+            <h4 style={{ marginBottom: '10px' }}>{group.title}</h4>
+            <div className={shiftStyles.imageGrid}>
+              {group.photos.map((photo) => (
+                <ClickableImage
+                  key={photo.src}
+                  src={photo.src}
+                  alt={`${group.title}: ${photo.label}`}
+                  className={shiftStyles.imageItem}
+                  labelClassName={shiftStyles.imageLabel}
+                  label={photo.label}
+                />
+              ))}
+            </div>
           </div>
-        </div>
-      )}
-
-      {/* No Images Placeholder */}
-      {!hasImages && (
-        <div className={styles.detailCard}>
-          <h3>Vehicle Images</h3>
-          <p className="text-muted">No vehicle images were uploaded for this shift.</p>
-        </div>
-      )}
+        ))}
+        {missingPhotos > 0 && (
+          <p className="text-muted">
+            {missingPhotos} {missingPhotos === 1 ? 'photo' : 'photos'} could not be loaded. Refresh the page to try again.
+          </p>
+        )}
+      </div>
 
       {/* Notes */}
-      {shiftData.notes && (
+      {notes.text && (
         <div className={styles.detailCard}>
           <h3>Notes</h3>
-          <p className={styles.notesContent}>{shiftData.notes}</p>
+          <p className={styles.notesContent}>{notes.text}</p>
         </div>
       )}
 

@@ -3,6 +3,8 @@ import { createAdminClient } from '@/lib/supabase/server';
 import { getSession, isAdminOrStaff } from '@/lib/auth/session';
 import { createAuditLogEntry, getAuditActor } from '@/lib/audit/log';
 import { permissionDenied } from '@/lib/permissions';
+import { buildShiftNotes, parseShiftNotes } from '@/lib/shifts/notes';
+import { correctOdometers } from '@/lib/shifts/vehicle-change';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -35,7 +37,7 @@ export async function PUT(request: Request, { params }: RouteParams) {
     // Active-fleet scope: the admin client bypasses RLS entirely.
     const { data: existing } = await admin
       .from('driver_shifts')
-      .select('id, driver_id, starting_mileage, ending_mileage, start_time, end_time')
+      .select('id, driver_id, vehicle_id, starting_mileage, ending_mileage, start_time, end_time, notes')
       .eq('id', id)
       .eq('organization_id', orgId)
       .maybeSingle();
@@ -53,6 +55,23 @@ export async function PUT(request: Request, { params }: RouteParams) {
         return NextResponse.json({ error: 'Name is required (max 120 characters)' }, { status: 400 });
       }
       update.name = name;
+    }
+
+    // The driver went online with the wrong car: any car of THIS fleet is
+    // allowed, whatever its status, so past shifts can be corrected too.
+    let newVehicle: { id: string; registration_number: string; mileage: number | null } | null = null;
+    if (body.vehicle_id !== undefined && body.vehicle_id !== existing.vehicle_id) {
+      const { data: vehicle } = await admin
+        .from('vehicles')
+        .select('id, registration_number, mileage')
+        .eq('id', String(body.vehicle_id))
+        .eq('organization_id', orgId)
+        .maybeSingle();
+      if (!vehicle) {
+        return NextResponse.json({ error: 'Choose a vehicle from your fleet' }, { status: 400 });
+      }
+      newVehicle = vehicle;
+      update.vehicle_id = vehicle.id;
     }
 
     if (body.starting_mileage !== undefined) {
@@ -99,8 +118,11 @@ export async function PUT(request: Request, { params }: RouteParams) {
     if (typeof body.car_internal_checked === 'boolean') update.car_internal_checked = body.car_internal_checked;
 
     if (body.notes !== undefined) {
-      update.notes =
-        body.notes === null || body.notes === '' ? null : String(body.notes).slice(0, 5000);
+      // Damage photos live in the same column: keep them, replace only the text.
+      update.notes = buildShiftNotes({
+        text: parseShiftNotes(body.notes === null ? '' : String(body.notes)).text.slice(0, 5000),
+        damagePhotos: parseShiftNotes(existing.notes).damagePhotos,
+      });
     }
 
     if (Object.keys(update).length === 0) {
@@ -164,6 +186,24 @@ export async function PUT(request: Request, { params }: RouteParams) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
+    let mileageNotes: string[] = [];
+    if (newVehicle) {
+      try {
+        mileageNotes = await correctOdometers(admin, {
+          orgId,
+          shiftId: id,
+          oldVehicleId: existing.vehicle_id,
+          newVehicle,
+          previousReadings: [existing.starting_mileage, existing.ending_mileage],
+          finalReading: finalEndKm ?? finalStartKm,
+        });
+      } catch (err) {
+        // The shift itself is saved; say so instead of failing the whole edit.
+        console.error('Shift vehicle changed but odometers were not corrected:', err);
+        mileageNotes = ['The mileage of the two cars could not be updated. Check it on their vehicle pages.'];
+      }
+    }
+
     const actor = await getAuditActor(session.id);
     await createAuditLogEntry({
       actor,
@@ -171,11 +211,14 @@ export async function PUT(request: Request, { params }: RouteParams) {
       action: 'update',
       entityType: 'driver_shift',
       entityId: id,
-      summary: 'Edited shift record',
-      details: { fields: Object.keys(update) },
+      summary: newVehicle ? `Moved shift to ${newVehicle.registration_number}` : 'Edited shift record',
+      details: {
+        fields: Object.keys(update),
+        ...(newVehicle ? { from_vehicle_id: existing.vehicle_id, to_vehicle_id: newVehicle.id } : {}),
+      },
     });
 
-    return NextResponse.json({ data: updated });
+    return NextResponse.json({ data: updated, mileage_notes: mileageNotes });
   } catch (error) {
     console.error('Error updating shift:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

@@ -7,6 +7,7 @@ import VehicleDamageTracker from '@/components/admin/VehicleDamageTracker';
 import styles from '@/components/admin/AdminForms.module.css';
 import { can, requirePermission } from '@/lib/permissions';
 import { requireModule } from '@/lib/modules/guard';
+import { signStorageUrls } from '@/lib/storage/signed';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -65,6 +66,15 @@ export default async function VehicleDamagesPage({ params }: PageProps) {
     `)
     .eq('vehicle_id', id)
     .order('reported_at', { ascending: false });
+
+  // Older damages stored the raw bucket URL, dead since the bucket went private
+  // (newer ones store /api/files/<id>/view). Sign those for display only. Signing
+  // bypasses RLS, so accept nothing outside this vehicle's own folder.
+  const ownFolder = `/documents/vehicle/${id}/`;
+  const rawPhotoUrls = (damages || [])
+    .flatMap((d) => (Array.isArray(d.images) ? (d.images as unknown[]) : []))
+    .filter((u): u is string => typeof u === 'string' && u.includes(`/storage/v1/object/public${ownFolder}`) && !u.includes('..'));
+  const signedImages = Object.fromEntries(await signStorageUrls(rawPhotoUrls, 'documents', 3600));
 
   // Resolve the diagram preset. Prefer the explicitly chosen model; otherwise
   // fall back to deriving a model_key from make+model (back-compat for vehicles
@@ -125,6 +135,7 @@ export default async function VehicleDamagesPage({ params }: PageProps) {
       <VehicleDamageTracker
         vehicleId={id}
         initialDamages={damages || []}
+        signedImages={signedImages}
         isAdmin={isAdmin}
         canCreate={canCreate}
         canEdit={canEdit}

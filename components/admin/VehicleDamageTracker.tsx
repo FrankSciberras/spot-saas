@@ -17,6 +17,8 @@ import styles from './damages.module.css';
 interface VehicleDamageTrackerProps {
   vehicleId: string;
   initialDamages: VehicleDamage[];
+  /** Stored photo URL -> signed URL, for older photos kept as raw bucket URLs. Display only: never save these. */
+  signedImages?: Record<string, string>;
   isAdmin: boolean;
   /** Admin → Permissions (admins always). */
   canCreate?: boolean;
@@ -50,7 +52,7 @@ function formatDate(dateStr: string): string {
   });
 }
 
-export default function VehicleDamageTracker({ vehicleId, initialDamages, isAdmin, canCreate = true, canEdit = true, canDelete = isAdmin, sideZoneConfig, topZoneConfig, sideImageUrl, topImageUrl }: VehicleDamageTrackerProps) {
+export default function VehicleDamageTracker({ vehicleId, initialDamages, signedImages = {}, isAdmin, canCreate = true, canEdit = true, canDelete = isAdmin, sideZoneConfig, topZoneConfig, sideImageUrl, topImageUrl }: VehicleDamageTrackerProps) {
   const [damages, setDamages] = useState<VehicleDamage[]>(initialDamages);
   const [selectedZone, setSelectedZone] = useState<DamageZone | null>(null);
   const [hoveredZone, setHoveredZone] = useState<DamageZone | null>(null);
@@ -499,7 +501,7 @@ export default function VehicleDamageTracker({ vehicleId, initialDamages, isAdmi
                   {damage.images.map((url, i) => (
                     <img
                       key={i}
-                      src={url}
+                      src={signedImages[url] ?? url}
                       alt={`Damage photo ${i + 1}`}
                       className={styles.damageImageThumb}
                       onClick={() => setLightboxImage(url)}
@@ -719,7 +721,7 @@ export default function VehicleDamageTracker({ vehicleId, initialDamages, isAdmi
                   <div className={styles.uploadedImages}>
                     {formImages.map((url, i) => (
                       <div key={i} className={styles.uploadedImageWrap}>
-                        <img src={url} alt={`Upload ${i + 1}`} className={styles.uploadedImage} />
+                        <img src={signedImages[url] ?? url} alt={`Upload ${i + 1}`} className={styles.uploadedImage} />
                         <button
                           type="button"
                           className={styles.removeImageBtn}
@@ -750,7 +752,7 @@ export default function VehicleDamageTracker({ vehicleId, initialDamages, isAdmi
       {lightboxImage && (
         <div className={styles.lightbox} onClick={() => setLightboxImage(null)}>
           <img
-            src={lightboxImage}
+            src={signedImages[lightboxImage] ?? lightboxImage}
             alt="Damage photo"
             className={styles.lightboxImage}
             onClick={(e) => e.stopPropagation()}

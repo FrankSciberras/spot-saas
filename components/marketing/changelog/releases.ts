@@ -35,13 +35,43 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-shift-corrections',
+    date: '2026-12-25',
+    dateHuman: 'December 2026',
+    title: 'Fix a shift started with the wrong car',
+    summary:
+      'Drivers sometimes go online with the wrong car. You can now correct it yourself, and every photo they took is back on the shift page.',
+    highlight: true,
+    items: [
+      {
+        tag: 'new',
+        area: 'Shifts',
+        text: 'Change the car on any shift, open or finished, from Edit Shift. The mileage of both cars is corrected where the shift had changed it.',
+      },
+      {
+        tag: 'improved',
+        area: 'Shifts',
+        text: 'The shift page now also shows the damage photos taken at the start of a shift, the photos taken at the end, and the ending mileage.',
+      },
+      {
+        tag: 'fixed',
+        area: 'Shifts',
+        text: 'Vehicle photos on the shift page open again instead of showing a broken image.',
+      },
+      {
+        tag: 'fixed',
+        area: 'Damage',
+        text: 'Older photos in a vehicle’s damage log open again.',
+      },
+    ],
+  },
+  {
     id: '2026-12-damage-diagram',
     date: '2026-12-14',
     dateHuman: 'December 2026',
     title: 'A damage diagram that follows the car',
     summary:
       'The side view you click to log vehicle damage has been redrawn part by part, so the area you click is the part you mean.',
-    highlight: true,
     items: [
       {
         tag: 'new',

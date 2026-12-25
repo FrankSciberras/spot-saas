@@ -39,6 +39,7 @@ export default function ImageModal({ src, alt, onClose }: ImageModalProps) {
         <Image
           src={src}
           alt={alt}
+          unoptimized // signed links to private photos: see ClickableImage
           fill
           style={{ objectFit: 'contain' }}
           sizes="100vw"

@@ -5,10 +5,21 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import FleetBackLink from '@/components/fleet/FleetBackLink';
+import { parseShiftNotes } from '@/lib/shifts/notes';
 import styles from '@/components/admin/AdminForms.module.css';
+
+interface VehicleOption {
+  id: string;
+  registration_number: string;
+  make: string;
+  model: string;
+  status: string;
+  mileage: number | null;
+}
 
 interface ShiftData {
   id: string;
+  organization_id: string;
   name: string;
   starting_mileage: number;
   ending_mileage: number | null;
@@ -28,7 +39,7 @@ interface PageProps {
 }
 
 /**
- * Edit Shift Page - Admin can correct shift data (mileage, times, etc.)
+ * Edit Shift Page - Admin can correct shift data (car, mileage, times, etc.)
  */
 export default function EditShiftPage({ params }: PageProps) {
   const router = useRouter();
@@ -43,6 +54,8 @@ export default function EditShiftPage({ params }: PageProps) {
 
   // Form state
   const [name, setName] = useState('');
+  const [vehicles, setVehicles] = useState<VehicleOption[]>([]);
+  const [vehicleId, setVehicleId] = useState('');
   const [startingMileage, setStartingMileage] = useState('');
   const [endingMileage, setEndingMileage] = useState('');
   const [startTime, setStartTime] = useState('');
@@ -82,13 +95,24 @@ export default function EditShiftPage({ params }: PageProps) {
         
         // Populate form
         setName(shiftData.name);
+        setVehicleId(shiftData.vehicle_id);
         setStartingMileage(shiftData.starting_mileage.toString());
         setEndingMileage(shiftData.ending_mileage != null ? String(shiftData.ending_mileage) : '');
         setStartTime(formatDateTimeLocal(shiftData.start_time));
         setEndTime(shiftData.end_time ? formatDateTimeLocal(shiftData.end_time) : '');
         setDashcamChecked(shiftData.dashcam_checked);
         setCarInternalChecked(shiftData.car_internal_checked);
-        setNotes(shiftData.notes || '');
+        setNotes(parseShiftNotes(shiftData.notes).text);
+
+        // Every car of the shift's fleet, including ones off the road now: the
+        // shift being corrected may be an old one.
+        const { data: vehicleRows, error: vehiclesError } = await supabase
+          .from('vehicles')
+          .select('id, registration_number, make, model, status, mileage')
+          .eq('organization_id', shiftData.organization_id)
+          .order('registration_number');
+        if (vehiclesError) setError('Could not load your vehicles. Refresh the page to change the car.');
+        setVehicles((vehicleRows || []) as VehicleOption[]);
       } catch (err) {
         setError('Failed to load shift');
         console.error(err);
@@ -129,6 +153,7 @@ export default function EditShiftPage({ params }: PageProps) {
 
       const updateData: Record<string, unknown> = {
         name,
+        vehicle_id: vehicleId,
         starting_mileage: mileage,
         ending_mileage: endKm,
         start_time: new Date(startTime).toISOString(),
@@ -152,10 +177,13 @@ export default function EditShiftPage({ params }: PageProps) {
         throw new Error((json as { error?: string }).error || 'Failed to update shift');
       }
 
-      setSuccess('Shift updated successfully');
+      const mileageNotes = (json as { mileage_notes?: string[] }).mileage_notes ?? [];
+      setSuccess(['Shift updated successfully.', ...mileageNotes].join(' '));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       setTimeout(() => {
         router.push(`/fleet/shifts/${shiftId}`);
-      }, 1500);
+        router.refresh();
+      }, mileageNotes.length ? 5000 : 1500);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update shift');
     } finally {
@@ -181,6 +209,9 @@ export default function EditShiftPage({ params }: PageProps) {
       </div>
     );
   }
+
+  const chosenVehicle = vehicles.find((v) => v.id === vehicleId);
+  const vehicleChanged = vehicleId !== shift.vehicle_id;
 
   return (
     <div style={{ maxWidth: '800px' }}>
@@ -225,6 +256,36 @@ export default function EditShiftPage({ params }: PageProps) {
                 onChange={(e) => setName(e.target.value)}
                 required
               />
+            </div>
+
+            <div className={styles.formGroup}>
+              <label htmlFor="shift-vehicle">Car used</label>
+              <select
+                id="shift-vehicle"
+                value={vehicleId}
+                onChange={(e) => setVehicleId(e.target.value)}
+                required
+              >
+                {!vehicles.some((v) => v.id === shift.vehicle_id) && (
+                  <option value={shift.vehicle_id}>
+                    {shift.vehicles?.registration_number || 'Current car'}
+                  </option>
+                )}
+                {vehicles.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.registration_number} · {v.make} {v.model}
+                    {v.status !== 'active' ? ` (${v.status.replace(/_/g, ' ')})` : ''}
+                  </option>
+                ))}
+              </select>
+              {vehicleChanged && chosenVehicle && (
+                <small style={{ color: 'var(--text-muted)' }}>
+                  {chosenVehicle.mileage != null
+                    ? `Last recorded mileage: ${Number(chosenVehicle.mileage).toLocaleString()} km. `
+                    : ''}
+                  Check that the mileage on this shift is from {chosenVehicle.registration_number}.
+                </small>
+              )}
             </div>
 
             <div className={styles.formGroup}>
