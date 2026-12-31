@@ -4,6 +4,7 @@ import { type CSSProperties, useState, useMemo, useCallback, useEffect, useRef }
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import type { DriverAdjustment, AdjustmentType } from '@/lib/types/database';
+import { settlementWeekFor, type SettlementWeek } from '@/lib/utils/adjustments';
 import FleetIcon from '@/components/fleet/FleetIcon';
 import m from './adjustments.module.css';
 import { useMoney } from '@/components/fleet/FleetSettingsProvider';
@@ -21,7 +22,17 @@ interface AdjustmentWithDriver extends DriverAdjustment {
 interface AdjustmentsWorkspaceProps {
   drivers: DriverBasic[];
   adjustments: AdjustmentWithDriver[];
+  /** Every saved settlement's week, newest first. */
+  weeks: SettlementWeek[];
   isAdmin: boolean;
+}
+
+/** Where an adjustment stands against the driver's settlements. */
+interface Placement {
+  /** counted = on a settlement · missing = its unpaid week is saved without it ·
+      paid = its week is already paid · waiting = its week isn't created yet */
+  state: 'counted' | 'missing' | 'paid' | 'waiting';
+  text: string;
 }
 
 const TYPE_META: Record<AdjustmentType, { label: string; icon: string; sign: -1 | 0 | 1 }> = {
@@ -64,7 +75,7 @@ function dateLabel(date: string): string {
   return new Date(date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
 }
 
-export default function AdjustmentsWorkspace({ drivers, adjustments, isAdmin }: AdjustmentsWorkspaceProps) {
+export default function AdjustmentsWorkspace({ drivers, adjustments, weeks, isAdmin }: AdjustmentsWorkspaceProps) {
   // Amounts in the fleet's currency (Settings → General → Money).
   const fmtEUR = useMoney();
   const router = useRouter();
@@ -86,6 +97,7 @@ export default function AdjustmentsWorkspace({ drivers, adjustments, isAdmin }: 
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
 
   // The dialog renders into the shell root, not inside <main>: <main> is its
   // own stacking layer (z-index 1), which put the phone bottom nav on top of
@@ -98,6 +110,19 @@ export default function AdjustmentsWorkspace({ drivers, adjustments, isAdmin }: 
   }, []);
 
   const signedAmount = (a: AdjustmentWithDriver) => TYPE_META[a.type].sign * a.amount;
+
+  const weekById = useMemo(() => new Map(weeks.map((w) => [w.id, w])), [weeks]);
+
+  const placementOf = useCallback((a: AdjustmentWithDriver): Placement => {
+    if (a.settlement_id) {
+      const on = weekById.get(a.settlement_id);
+      return { state: 'counted', text: on ? `On settlement ${on.week_label}` : 'On a settlement' };
+    }
+    const week = settlementWeekFor(weeks, a.driver_id, a.date);
+    if (!week) return { state: 'waiting', text: 'Not on a settlement yet: that week isn’t created' };
+    if (week.paid_at) return { state: 'paid', text: `Not counted: ${week.week_label} is already paid` };
+    return { state: 'missing', text: `Not counted yet on ${week.week_label}` };
+  }, [weekById, weeks]);
 
   const filtered = useMemo(() => {
     return adjustments.filter((a) => {
@@ -136,6 +161,36 @@ export default function AdjustmentsWorkspace({ drivers, adjustments, isAdmin }: 
     }
     return Array.from(map.entries()).sort((x, y) => y[0].localeCompare(x[0]));
   }, [filtered]);
+
+  const missing = useMemo(
+    () => filtered.filter((a) => placementOf(a).state === 'missing'),
+    [filtered, placementOf]
+  );
+
+  /** Count adjustments on the week that was saved without them (saving one re-checks its week). */
+  const addToWeeks = async (items: AdjustmentWithDriver[]) => {
+    setLoading(true);
+    setPageError(null);
+    try {
+      // One at a time: two on the same week would race on its total.
+      for (const a of items) {
+        const res = await fetch(`/api/adjustments/${a.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.error || 'Could not add the adjustment to its settlement');
+        }
+      }
+    } catch (err) {
+      setPageError(err instanceof Error ? err.message : 'Could not add the adjustment to its settlement');
+    } finally {
+      setLoading(false);
+      router.refresh();
+    }
+  };
 
   const openNew = useCallback(() => {
     setEditing(null);
@@ -222,6 +277,27 @@ export default function AdjustmentsWorkspace({ drivers, adjustments, isAdmin }: 
   const formValid = !!formDriverId && formAmt > 0 && formDescription.trim().length > 0;
   const formDriver = drivers.find((d) => d.id === formDriverId);
 
+  // Which settlement the entry being typed will land on.
+  const formWeekNote = (() => {
+    if (!formDriverId || !formDate) return null;
+    const linked = editing?.settlement_id ? weekById.get(editing.settlement_id) : undefined;
+    if (linked?.paid_at) {
+      return { warn: true, text: `This is on ${linked.week_label}, which is already paid. Changes here won’t alter that settlement.` };
+    }
+    const week = linked && formDate === editing?.date ? linked : settlementWeekFor(weeks, formDriverId, formDate);
+    if (!week) {
+      const last = weeks.find((w) => w.driver_id === formDriverId);
+      return {
+        warn: true,
+        text: `No settlement covers this date yet, so it will be counted when you create that week.${last ? ` To put it on the last saved week, pick a date in ${last.week_label}.` : ''}`,
+      };
+    }
+    if (week.paid_at) {
+      return { warn: true, text: `${week.week_label} is already paid, so this won’t be counted. Pick a date in a week you haven’t paid yet.` };
+    }
+    return { warn: false, text: `Goes on the settlement for ${week.week_label}.` };
+  })();
+
   return (
     <>
       <div ref={rootRef} style={st.header} className="header-mobile-row">
@@ -300,6 +376,19 @@ export default function AdjustmentsWorkspace({ drivers, adjustments, isAdmin }: 
         {filterDriver !== 'all' && <> · <span style={{ color: 'var(--text-2)' }}>{drivers.find((d) => d.id === filterDriver)?.full_name}</span></>}
       </div>
 
+      {pageError && <div style={st.errorBox} role="alert">{pageError}</div>}
+
+      {isAdmin && missing.length > 0 && (
+        <div style={st.notice}>
+          <div style={{ flex: '1 1 260px', minWidth: 0, fontSize: 13, color: 'var(--text-1)' }}>
+            {missing.length === 1 ? '1 adjustment below isn’t' : `${missing.length} adjustments below aren’t`} counted in the driver’s pay yet, because the week was saved first.
+          </div>
+          <button style={st.primaryBtn} className="fleetHover" onClick={() => addToWeeks(missing)} disabled={loading}>
+            <FleetIcon name="check" size={13} stroke={2.4} /> {loading ? 'Adding…' : missing.length === 1 ? 'Add it to its week' : 'Add them to their weeks'}
+          </button>
+        </div>
+      )}
+
       {filtered.length === 0 ? (
         <div style={st.empty}>
           <div style={{ width: 44, height: 44, borderRadius: 11, background: 'var(--bg-2)', color: 'var(--text-3)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', marginBottom: 12 }}>
@@ -334,6 +423,7 @@ export default function AdjustmentsWorkspace({ drivers, adjustments, isAdmin }: 
                     const meta = TYPE_META[a.type];
                     const isPos = meta.sign > 0;
                     const isNeg = meta.sign < 0;
+                    const placement = placementOf(a);
                     return (
                       <div key={a.id} className={m.row} style={{ ...st.row, borderBottom: i === items.length - 1 ? 'none' : '1px solid var(--line-1)' }}>
                         <div className={m.rowMain} style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
@@ -345,6 +435,12 @@ export default function AdjustmentsWorkspace({ drivers, adjustments, isAdmin }: 
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2, flexWrap: 'wrap' }}>
                               <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>{meta.label}</span>
                               {a.notes && (<><span style={{ color: 'var(--text-4)' }}>·</span><span style={{ fontSize: 11.5, color: 'var(--warn)' }}>{a.notes}</span></>)}
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 3, flexWrap: 'wrap', fontSize: 11.5, color: placement.state === 'counted' ? 'var(--text-3)' : 'var(--warn)' }}>
+                              <span>{placement.text}</span>
+                              {isAdmin && placement.state === 'missing' && (
+                                <button onClick={() => addToWeeks([a])} disabled={loading} className={m.addBtn} style={st.addBtn}>Add</button>
+                              )}
                             </div>
                             {/* Driver + date have their own columns on desktop; on phones they live here. */}
                             <div className="show-mobile-only" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, minWidth: 0 }}>
@@ -462,6 +558,9 @@ export default function AdjustmentsWorkspace({ drivers, adjustments, isAdmin }: 
                     {formSign > 0 ? '+' : formSign < 0 ? '−' : ''} {fmtEUR(formAmt, 2)}
                   </div>
                 </div>
+                {formWeekNote && (
+                  <div style={{ marginTop: 8, fontSize: 12.5, lineHeight: 1.45, color: formWeekNote.warn ? 'var(--warn)' : 'var(--text-2)' }}>{formWeekNote.text}</div>
+                )}
               </div>
             </div>
 
@@ -528,6 +627,9 @@ const st: Record<string, CSSProperties> = {
   card: { background: 'var(--bg-1)', border: '1px solid var(--line-1)', borderRadius: 12, overflow: 'hidden' },
   row: { display: 'grid', gridTemplateColumns: 'minmax(0, 1.6fr) 1fr 80px 120px auto', gap: 14, padding: '12px 18px', alignItems: 'center' },
   iconBtn: { width: 28, height: 28, background: 'var(--bg-2)', border: '1px solid var(--line-1)', color: 'var(--text-3)', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' },
+  addBtn: { padding: '2px 9px', background: 'var(--bg-2)', border: '1px solid var(--line-2)', color: 'var(--text-1)', borderRadius: 5, fontSize: 11.5, fontFamily: 'inherit', cursor: 'pointer' },
+  notice: { display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '11px 14px', marginBottom: 14, background: 'var(--bg-1)', border: '1px solid var(--warn)', borderRadius: 10 },
+  errorBox: { marginBottom: 14, padding: '9px 12px', borderRadius: 8, background: 'var(--neg-soft)', border: '1px solid rgba(240,100,100,0.32)', color: 'var(--neg)', fontSize: 12.5 },
   empty: { padding: '48px 18px', textAlign: 'center', background: 'var(--bg-1)', border: '1px solid var(--line-1)', borderRadius: 12 },
   modalScrim: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 50, backdropFilter: 'blur(2px)' },
   modal: { position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', background: 'var(--bg-1)', border: '1px solid var(--line-2)', borderRadius: 14, width: 'min(560px, calc(100vw - 32px))', maxHeight: '90vh', overflowY: 'auto', zIndex: 51, boxShadow: '0 20px 60px rgba(0,0,0,0.4)', display: 'flex', flexDirection: 'column' },

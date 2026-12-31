@@ -313,7 +313,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     href: '/fleet/adjustments',
     adminOnly: true,
     module: 'settlements',
-    body: 'Financial → Adjustments holds one-off amounts for drivers. Click "New adjustment", choose the "Driver" and "Type" (Bonus, Deduction, Expense, Reimbursement, Compensation or Other), enter "Amount", "Date" and "Description" (plus an optional internal note) and click "Add adjustment". "Settlement impact" shows whether it adds to or takes from pay. Repeating charges or bonuses go under Settlements → "Settlement rules" → "Recurring deductions & bonuses".',
+    body: 'Financial → Adjustments holds one-off amounts for drivers. Click "New adjustment", choose the "Driver" and "Type" (Bonus, Deduction, Expense, Reimbursement, Compensation or Other), enter "Amount", "Date" and "Description" (plus an optional internal note) and click "Add adjustment". "Settlement impact" shows whether it adds to or takes from pay, and which settlement week it goes on (the week that covers its date). If that week is already saved but not paid, the settlement updates straight away; if it is already paid, the adjustment is not counted, so pick a date in an unpaid week. Repeating charges or bonuses go under Settlements → "Settlement rules" → "Recurring deductions & bonuses".',
   },
   {
     id: 'bookkeeping',

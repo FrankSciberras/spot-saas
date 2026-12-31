@@ -26,3 +26,32 @@ export function calculateAdjustmentsNet(
 ): number {
   return adjustments.reduce((sum, adj) => sum + signedAdjustmentAmount(adj.type, adj.amount), 0);
 }
+
+/** The parts of a saved settlement needed to work out where an adjustment belongs. */
+export interface SettlementWeek {
+  id: string;
+  driver_id: string;
+  week_start: string;
+  week_end: string;
+  week_label: string;
+  paid_at: string | null;
+}
+
+/**
+ * The driver's saved settlement whose dates cover `date`, or null when that
+ * week hasn't been created yet. If periods overlap, one that is still unpaid
+ * wins, then the latest. Callers must check `paid_at`: a paid week is closed,
+ * so nothing new may be added to it.
+ */
+export function settlementWeekFor(
+  weeks: SettlementWeek[],
+  driverId: string,
+  date: string
+): SettlementWeek | null {
+  const day = (date || '').slice(0, 10);
+  if (!day) return null;
+  const covering = weeks
+    .filter((w) => w.driver_id === driverId && w.week_start.slice(0, 10) <= day && day <= w.week_end.slice(0, 10))
+    .sort((a, b) => b.week_start.localeCompare(a.week_start));
+  return covering.find((w) => !w.paid_at) ?? covering[0] ?? null;
+}

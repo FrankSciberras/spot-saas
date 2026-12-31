@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getSession } from '@/lib/auth/session';
 import type { CreateAdjustmentInput } from '@/lib/types/database';
+import { syncAdjustment } from '@/lib/settlements/adjustmentSync';
 
 function normalizeAdjustmentsError(message: string): string {
   if (
@@ -181,6 +182,15 @@ export async function POST(request: Request) {
     if (adjustmentError) {
       console.error('Adjustment creation error:', adjustmentError);
       return NextResponse.json({ error: normalizeAdjustmentsError(adjustmentError.message) }, { status: 500 });
+    }
+
+    // The week may already be saved: count this adjustment on it straight away.
+    try {
+      await syncAdjustment(supabase, session.organization_id, adjustment.id);
+    } catch (syncError) {
+      // Non-fatal: the adjustment is saved, and the Adjustments page shows it as
+      // not counted yet with a button to retry.
+      console.error('Adjustment settlement sync error:', syncError);
     }
 
     return NextResponse.json({ data: adjustment }, { status: 201 });

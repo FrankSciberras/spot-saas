@@ -37,6 +37,7 @@
   .rowAmount { grid-area: amount; align-self: end; }
   .rowActions { grid-area: actions; align-self: start; }
   .iconBtn { width: 34px !important; height: 34px !important; }
+  .addBtn { padding: 6px 14px !important; }
 
   /* The add/edit dialog slides up from the bottom; the body scrolls so the
      Save button is always on screen. */

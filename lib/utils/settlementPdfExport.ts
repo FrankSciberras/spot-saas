@@ -1015,31 +1015,42 @@ export function buildMonthlySettlementsPdf(options: MonthPdfOptions): jsPDF {
   y = drawOwedHeadline(doc, y, owedToDrivers, 'Total owed to drivers', detail) + 6;
 
   const all = summarizeOwed(drivers.flatMap((d) => d.weeks));
+  // Bonuses and deductions get their own column when any driver has one.
+  // "Earned" already includes them, as it does on the driver pages.
+  const adjustmentsOf = (rows: PdfSettlement[]) => round2(rows.reduce((sum, s) => sum + s.totalAdjustments, 0));
+  const showAdjustments = settlements.some((s) => round2(s.totalAdjustments) !== 0);
+  const adjustmentsCell = (rows: PdfSettlement[]) => {
+    if (!showAdjustments) return [];
+    const net = adjustmentsOf(rows);
+    return [net === 0 ? money(0) : signedMoney(net)];
+  };
   const body = [
     ...drivers.map((d) => [
       d.driverName,
       `${d.totals.paidWeeks}/${d.totals.weeks}`,
+      ...adjustmentsCell(d.rows),
       money(d.totals.earned),
       money(d.totals.paid),
       money(d.totals.owed),
     ]),
-    ['TOTAL', `${all.paidWeeks}/${all.weeks}`, money(all.earned), money(all.paid), money(all.owed)],
+    ['TOTAL', `${all.paidWeeks}/${all.weeks}`, ...adjustmentsCell(settlements), money(all.earned), money(all.paid), money(all.owed)],
   ];
+  const owedCol = showAdjustments ? 5 : 4;
+  const columnWidths = showAdjustments ? [0.27, 0.12, 0.15, 0.15, 0.15, 0.16] : [0.34, 0.12, 0.18, 0.18, 0.18];
 
   autoTable(doc, {
     startY: y,
-    head: [['Driver', 'Weeks paid', 'Earned', 'Already paid', 'Owed to driver']],
+    head: [['Driver', 'Weeks paid', ...(showAdjustments ? ['Adjustments'] : []), 'Earned', 'Already paid', 'Owed to driver']],
     body,
     margin: TABLE_MARGIN,
     styles: tableStyles(doc, ROOMY),
     headStyles: HEAD_STYLES,
-    columnStyles: {
-      0: { halign: 'left', cellWidth: width * 0.34 },
-      1: { halign: 'center', cellWidth: width * 0.12 },
-      2: { halign: 'right', cellWidth: width * 0.18 },
-      3: { halign: 'right', cellWidth: width * 0.18 },
-      4: { halign: 'right', cellWidth: width * 0.18 },
-    },
+    columnStyles: Object.fromEntries(
+      columnWidths.map((w, i) => [
+        i,
+        { halign: i === 0 ? ('left' as const) : i === 1 ? ('center' as const) : ('right' as const), cellWidth: width * w },
+      ])
+    ),
     didParseCell: (data) => {
       if (data.section === 'head') {
         if (data.column.index === 1) data.cell.styles.halign = 'center';
@@ -1051,7 +1062,7 @@ export function buildMonthlySettlementsPdf(options: MonthPdfOptions): jsPDF {
         data.cell.styles.fontStyle = 'bold';
         data.cell.styles.fillColor = TOTAL_FILL;
       }
-      if (data.column.index === 4) {
+      if (data.column.index === owedCol) {
         const owed = isTotal ? all.owed : drivers[data.row.index].totals.owed;
         data.cell.styles.fontStyle = 'bold';
         if (owed < 0) data.cell.styles.textColor = OWES_TEXT;

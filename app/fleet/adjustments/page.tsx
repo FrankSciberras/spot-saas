@@ -45,10 +45,19 @@ async function AdjustmentsContent({ user }: { user: FleetUser }) {
     .eq('organization_id', user.organization_id)
     .order('date', { ascending: false });
 
+  // The saved settlement weeks, to show which one each adjustment is on.
+  // Newest first, so the row limit only ever drops very old weeks.
+  const { data: weeks } = await supabase
+    .from('driver_settlements')
+    .select('id, driver_id, week_start, week_end, week_label, paid_at')
+    .eq('organization_id', user.organization_id)
+    .order('week_start', { ascending: false });
+
   return (
     <AdjustmentsWorkspace
       drivers={drivers || []}
       adjustments={adjustments || []}
+      weeks={weeks || []}
       isAdmin={isAdmin}
     />
   );
